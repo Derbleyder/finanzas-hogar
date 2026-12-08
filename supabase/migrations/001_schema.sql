@@ -275,6 +275,10 @@ alter table public.investment_expenses enable row level security;
 alter table public.transactions enable row level security;
 
 revoke all on all tables in schema public from anon;
+-- Permisos explícitos (no dependen de la opción "Grant API access" de Supabase)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.income_bases, public.categories, public.investments,
+  public.investment_expenses, public.transactions to authenticated;
 revoke all on public.join_attempts from authenticated;
 -- Hogares y miembros: solo se pueden cambiar ciertas columnas
 revoke insert, update, delete on public.households, public.members from authenticated;
