@@ -1,0 +1,101 @@
+// Interpreta el texto leído (OCR) de un desprendible de nómina o una factura.
+import type { Category, Kind, Scope } from './types'
+
+export interface OcrSuggestion {
+  kind: Kind
+  scope: Scope
+  amount: number | null
+  basicSalary: number | null
+  date: string | null
+  categoryName: string | null
+  description: string
+}
+
+/** Convierte "$ 1.234.567,89", "1,234,567.89" o "1234567" a número. */
+export function parseMoney(raw: string): number | null {
+  let s = raw.replace(/[^\d.,]/g, '')
+  if (!s || !/\d/.test(s)) return null
+  const lastDot = s.lastIndexOf('.'), lastComma = s.lastIndexOf(',')
+  const decSep = lastDot > lastComma ? '.' : ','
+  const decIdx = Math.max(lastDot, lastComma)
+  // Es decimal solo si hay 1-2 dígitos al final
+  if (decIdx >= 0 && s.length - decIdx - 1 <= 2 && s.length - decIdx - 1 > 0) {
+    const int = s.slice(0, decIdx).replace(/[.,]/g, '')
+    const n = Number(int + '.' + s.slice(decIdx + 1))
+    return Number.isFinite(n) ? n : null
+  }
+  void decSep
+  const n = Number(s.replace(/[.,]/g, ''))
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
+const MONEY = /\$?\s*\d{1,3}(?:[.,\s]\d{3})+(?:[.,]\d{1,2})?|\$?\s*\d{4,}(?:[.,]\d{1,2})?/g
+
+function moneyInLine(line: string): number | null {
+  const all = line.match(MONEY)
+  if (!all) return null
+  const vals = all.map(v => parseMoney(v.replace(/\s/g, ''))).filter((v): v is number => v != null && v >= 1000)
+  return vals.length ? vals[vals.length - 1] : null
+}
+
+function norm(s: string) { return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() }
+
+function findAmount(lines: string[], keys: RegExp[]): number | null {
+  for (const k of keys) {
+    for (let i = 0; i < lines.length; i++) {
+      if (k.test(norm(lines[i]))) {
+        const v = moneyInLine(lines[i]) ?? (lines[i + 1] ? moneyInLine(lines[i + 1]) : null)
+        if (v != null) return v
+      }
+    }
+  }
+  return null
+}
+
+const MESES: Record<string, number> = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12 }
+export function findDate(text: string): string | null {
+  const t = norm(text)
+  let m = t.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/)
+  if (m) return iso(+m[1], +m[2], +m[3])
+  m = t.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2})\b/)
+  if (m) return iso(+m[3], +m[2], +m[1])
+  m = t.match(/\b(\d{1,2})\s*(?:de\s+)?(ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)[a-z]*\.?\s*(?:de\s+|del\s+)?(20\d{2})\b/)
+  if (m) return iso(+m[3], MESES[m[2]], +m[1])
+  return null
+}
+function iso(y: number, mo: number, d: number) {
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+
+const BILL_HINTS: [RegExp, string][] = [
+  [/energia|electric|kwh|enel|codensa|epm energia|celsia|air-e|afinia|essa/, 'Luz'],
+  [/acueducto|alcantarillado|agua|m3/, 'Agua'],
+  [/gas natural|vanti|gases|gas /, 'Gas'],
+  [/internet|fibra|claro|movistar|tigo|etb|wom/, 'Internet'],
+  [/arriendo|canon de arrendamiento/, 'Arriendo'],
+  [/administracion|propiedad horizontal|conjunto/, 'Administración'],
+  [/supermercado|exito|d1|ara|jumbo|olimpica|carulla|makro/, 'Mercado'],
+]
+
+export function parseDocument(text: string): OcrSuggestion {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+  const n = norm(text)
+  const isPayslip = /(nomina|desprendible|comprobante de pago|devengado|deducciones|salario|sueldo|neto a pagar|colilla)/.test(n)
+  const date = findDate(text)
+  if (isPayslip) {
+    const net = findAmount(lines, [/neto\s*a\s*pagar/, /total\s*a\s*pagar/, /neto\s*pagado/, /valor\s*neto/, /\bneto\b/, /total\s*devengado/])
+    const basic = findAmount(lines, [/(salario|sueldo)\s*basico/, /basico/, /(salario|sueldo)\b/])
+    return { kind: 'ingreso', scope: 'personal', amount: net ?? basic, basicSalary: basic, date, categoryName: 'Salario', description: 'Nómina (desprendible)' }
+  }
+  let categoryName: string | null = null
+  for (const [re, name] of BILL_HINTS) if (re.test(n)) { categoryName = name; break }
+  const total = findAmount(lines, [/total\s*a\s*pagar/, /valor\s*a\s*pagar/, /total\s*factura/, /\btotal\b/, /valor/])
+  const scope: Scope = categoryName ? 'hogar' : 'personal'
+  return { kind: 'gasto', scope, amount: total, basicSalary: null, date, categoryName, description: categoryName ? `Factura ${categoryName}` : 'Recibo' }
+}
+
+export function matchCategory(cats: Category[], name: string | null, kind: Kind): Category | undefined {
+  if (!name) return undefined
+  return cats.find(c => c.kind === kind && norm(c.name) === norm(name))
+}

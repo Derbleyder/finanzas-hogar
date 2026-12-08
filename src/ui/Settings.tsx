@@ -1,0 +1,79 @@
+import { useState } from 'react'
+import type { Repo, User } from '../lib/repo'
+import type { Snapshot } from '../lib/types'
+import { basicIncomeAt, fmt, todayStr } from '../lib/finance'
+import { parseMoney } from '../lib/ocrParse'
+import { toCsv } from '../lib/csv'
+
+const DAYS = [5, 10, 15, 20, 25, 30]
+
+export function Settings({ snap, repo, user, onChange }: { snap: Snapshot; repo: Repo; user: User; onChange: () => void }) {
+  const me = snap.members.find(m => m.user_id === user.id)!
+  const [hname, setHname] = useState(snap.household.name)
+  const [cycle, setCycle] = useState(snap.household.cycle_start_day)
+  const [dname, setDname] = useState(me.display_name)
+  const [freq, setFreq] = useState(me.pay_frequency)
+  const [days, setDays] = useState<number[]>(me.pay_days)
+  const [basic, setBasic] = useState(String(basicIncomeAt(snap.incomeBases, user.id, todayStr()) || ''))
+  const [from, setFrom] = useState(todayStr())
+  const [msg, setMsg] = useState(''); const [err, setErr] = useState('')
+  const run = async (f: () => Promise<void>, ok: string) => { setErr(''); setMsg(''); try { await f(); setMsg(ok); onChange() } catch (e) { setErr((e as Error).message) } }
+
+  function toggleDay(d: number) {
+    const max = freq === 'mensual' ? 1 : 2
+    let next = days.includes(d) ? days.filter(x => x !== d) : [...days, d].sort((a, b) => a - b)
+    if (next.length > max) next = next.slice(-max)
+    setDays(next)
+  }
+  function exportCsv() {
+    const name = (id: string) => snap.members.find(m => m.user_id === id)?.display_name ?? ''
+    const cat = (id: string | null) => snap.categories.find(c => c.id === id)?.name ?? ''
+    const csv = toCsv(['fecha', 'tipo', 'ambito', 'categoria', 'valor', 'persona', 'descripcion'],
+      snap.transactions.map(t => [t.date, t.kind, t.scope, cat(t.category_id), t.amount, name(t.user_id), t.description ?? '']))
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = `historial-${todayStr()}.csv`; a.click()
+  }
+  const history = snap.incomeBases.filter(b => b.user_id === user.id).sort((a, b) => b.effective_from.localeCompare(a.effective_from))
+
+  return (
+    <>
+      <div className="card">
+        <h2>Mi ingreso básico</h2>
+        <p className="muted">Con este valor se calcula cuánto asume cada uno de los gastos del hogar. Al cambiarlo, los periodos anteriores conservan su reparto.</p>
+        <div className="grid2"><input inputMode="decimal" value={basic} onChange={e => setBasic(e.target.value)} placeholder="Salario básico" /><input type="date" value={from} onChange={e => setFrom(e.target.value)} /></div>
+        <button className="btn block" onClick={() => run(async () => {
+          const n = parseMoney(basic); if (n == null) throw new Error('Valor inválido')
+          const ex = snap.incomeBases.find(b => b.user_id === user.id && b.effective_from === from)
+          if (ex) await repo.update('income_bases', { id: ex.id }, { amount: n }); else await repo.insert('income_bases', { user_id: user.id, amount: n, effective_from: from })
+        }, 'Ingreso básico actualizado')}>Guardar ingreso básico</button>
+        {history.map(h => <div className="row" key={h.id}><span className="muted">Desde {h.effective_from}</span><strong>{fmt(h.amount)}</strong></div>)}
+      </div>
+      <div className="card">
+        <h2>Mis pagos</h2>
+        <div className="seg"><button className={freq === 'mensual' ? 'on' : ''} onClick={() => { setFreq('mensual'); setDays(days.slice(-1)) }}>Mensual</button><button className={freq === 'quincenal' ? 'on' : ''} onClick={() => setFreq('quincenal')}>Quincenal</button></div>
+        <label className="f">Día(s) de pago {freq === 'quincenal' ? '(elige 2)' : '(elige 1)'}</label>
+        <div className="seg">{DAYS.map(d => <button key={d} className={days.includes(d) ? 'on' : ''} onClick={() => toggleDay(d)}>{d}</button>)}</div>
+        <label className="f">Mi nombre</label><input maxLength={40} value={dname} onChange={e => setDname(e.target.value)} />
+        <button className="btn block" onClick={() => run(async () => {
+          if (!days.length || (freq === 'quincenal' && days.length !== 2)) throw new Error('Elige los días de pago')
+          await repo.update('members', { household_id: snap.household.id, user_id: user.id }, { display_name: dname.trim(), pay_frequency: freq, pay_days: days })
+        }, 'Guardado')}>Guardar</button>
+      </div>
+      <div className="card">
+        <h2>Hogar</h2>
+        <label className="f">Nombre</label><input maxLength={80} value={hname} onChange={e => setHname(e.target.value)} />
+        <label className="f">El mes empieza el día</label>
+        <div className="seg">{[1, 5, 10, 15, 20, 25].map(d => <button key={d} className={cycle === d ? 'on' : ''} onClick={() => setCycle(d)}>{d}</button>)}</div>
+        <p className="muted">Cada periodo arranca en cero ese día. El historial anterior se conserva.</p>
+        <button className="btn block" onClick={() => run(() => repo.update('households', { id: snap.household.id }, { name: hname.trim(), cycle_start_day: cycle }), 'Hogar actualizado')}>Guardar hogar</button>
+        {snap.members.length < 2 && repo.mode === 'supabase' && <div className="ok">Código para que tu pareja se una: <strong style={{ fontSize: 20, letterSpacing: 2 }}>{snap.household.join_code}</strong><br />Ella crea su cuenta en la app y elige "Unirme con código".</div>}
+        {snap.members.length === 2 && <p className="muted">Integrantes: {snap.members.map(m => m.display_name).join(' y ')}</p>}
+      </div>
+      {msg && <div className="ok">{msg}</div>}{err && <div className="err">{err}</div>}
+      <div className="card">
+        <button className="btn secondary block" style={{ marginTop: 0 }} onClick={exportCsv}>⬇️ Descargar historial (CSV)</button>
+        <button className="btn danger block" onClick={async () => { await repo.signOut(); onChange() }}>Cerrar sesión</button>
+        <p className="muted center xs">{user.email}</p>
+      </div>
+    </>
+  )
+}

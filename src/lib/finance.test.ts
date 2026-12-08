@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest'
+import { basicIncomeAt, investmentStats, payDatesIn, periodFor, periodOf, shares, shiftPeriod, summarize } from './finance'
+import type { IncomeBase, Investment, Member, Transaction } from './types'
+
+const A = 'a', B = 'b'
+const members: Member[] = [
+  { household_id: 'h', user_id: A, display_name: 'Andrés', pay_frequency: 'mensual', pay_days: [30] },
+  { household_id: 'h', user_id: B, display_name: 'Ella', pay_frequency: 'quincenal', pay_days: [15, 30] },
+]
+const bases: IncomeBase[] = [
+  { id: '1', user_id: A, amount: 7_000_000, effective_from: '2026-01-01' },
+  { id: '2', user_id: B, amount: 3_000_000, effective_from: '2026-01-01' },
+  { id: '3', user_id: B, amount: 4_666_667, effective_from: '2026-12-01' },
+]
+let n = 0
+const tx = (p: Partial<Transaction>): Transaction => ({ id: String(n++), kind: 'gasto', scope: 'hogar', category_id: null, amount: 0, date: '2026-11-10', user_id: A, description: null, is_basic_income: false, ...p })
+
+describe('periodos', () => {
+  it('mes calendario', () => { expect(periodOf(2026, 2, 1)).toMatchObject({ start: '2026-02-01', end: '2026-02-28' }) })
+  it('ciclo desde el 25', () => {
+    expect(periodOf(2026, 11, 25)).toMatchObject({ start: '2026-11-25', end: '2026-12-24' })
+    expect(periodFor('2026-12-03', 25).key).toBe('2026-11')
+    expect(periodFor('2026-12-25', 25).key).toBe('2026-12')
+  })
+  it('cruza el año', () => { expect(shiftPeriod(periodOf(2026, 12, 1), 1, 1).key).toBe('2027-01'); expect(periodOf(2026, 12, 15).end).toBe('2027-01-14') })
+  it('día 30 en febrero', () => { const p = periodOf(2027, 2, 1); expect(payDatesIn(members[0], p)).toEqual(['2027-02-28']) })
+  it('quincenal 15 y 30', () => { expect(payDatesIn(members[1], periodOf(2026, 11, 1))).toEqual(['2026-11-15', '2026-11-30']) })
+})
+
+describe('reparto por ingreso básico', () => {
+  it('70/30', () => { const s = shares(members, bases, periodOf(2026, 11, 1)); expect(s[A]).toBeCloseTo(0.7); expect(s[B]).toBeCloseTo(0.3) })
+  it('cambia cuando sube el básico y respeta el historial', () => {
+    expect(shares(members, bases, periodOf(2026, 12, 1))[A]).toBeCloseTo(0.6, 3)
+    expect(shares(members, bases, periodOf(2026, 11, 1))[A]).toBeCloseTo(0.7)
+    expect(basicIncomeAt(bases, B, '2026-11-30')).toBe(3_000_000)
+  })
+  it('sin básicos: mitad y mitad', () => { const s = shares(members, [], periodOf(2026, 11, 1)); expect(s[A]).toBe(0.5) })
+})
+
+describe('resumen del periodo', () => {
+  const txs = [
+    tx({ amount: 200_000, user_id: A, date: '2026-11-05' }), // luz pagada por él
+    tx({ amount: 800_000, user_id: B, date: '2026-11-07' }), // arriendo pagado por ella
+    tx({ amount: 100_000, scope: 'personal', user_id: B }),
+    tx({ kind: 'ingreso', scope: 'personal', amount: 7_000_000, user_id: A }),
+    tx({ kind: 'ingreso', scope: 'personal', amount: 3_000_000, user_id: B }),
+    tx({ amount: 999_999, user_id: A, date: '2026-10-31' }), // otro periodo
+  ]
+  const s = summarize(periodOf(2026, 11, 1), members, bases, txs, [], [])
+  it('total hogar y partes', () => {
+    expect(s.hogarTotal).toBe(1_000_000)
+    expect(s.members[0].hogarDue).toBe(700_000); expect(s.members[1].hogarDue).toBe(300_000)
+  })
+  it('quién le debe a quién', () => { expect(s.transfer).toEqual({ from: A, to: B, amount: 500_000 }) })
+  it('sobrante por persona', () => {
+    expect(s.members[0].balance).toBe(6_300_000)
+    expect(s.members[1].balance).toBe(2_600_000)
+    expect(s.totalBalance).toBe(8_900_000)
+  })
+  it('incluye gastos de inversiones del dueño', () => {
+    const inv: Investment = { id: 'i', owner_id: A, type: 'ganado', name: 'Lote', details: {}, purchase_cost: 1, purchase_date: '2026-01-01', status: 'activa', sale_price: null, sale_costs: 0, sale_date: null, notes: null }
+    const s2 = summarize(periodOf(2026, 11, 1), members, bases, txs, [{ id: 'e', investment_id: 'i', date: '2026-11-20', concept: 'Vacuna', amount: 50_000 }], [inv])
+    expect(s2.members[0].investments).toBe(50_000); expect(s2.members[0].balance).toBe(6_250_000)
+  })
+})
+
+describe('inversiones', () => {
+  const base: Investment = { id: 'v', owner_id: A, type: 'vehiculo', name: 'Kia', details: {}, purchase_cost: 23_675_000, purchase_date: '2026-06-15', status: 'activa', sale_price: null, sale_costs: 0, sale_date: null, notes: null }
+  const exps = [{ id: '1', investment_id: 'v', date: '2026-06-20', concept: 'Pintura', amount: 13_706_344 }]
+  it('activa: costo total y días', () => {
+    const s = investmentStats(base, exps, '2026-12-08')
+    expect(s.totalCost).toBe(37_381_344); expect(s.days).toBe(176); expect(s.profit).toBeNull()
+  })
+  it('vendida: ganancia y ROI mensual', () => {
+    const s = investmentStats({ ...base, status: 'vendida', sale_price: 40_000_000, sale_costs: 500_000, sale_date: '2026-12-15' }, exps, '2026-12-20')
+    expect(s.profit).toBe(2_118_656)
+    expect(s.monthlyRoi!).toBeGreaterThan(0)
+  })
+})

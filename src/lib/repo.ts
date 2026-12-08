@@ -1,0 +1,169 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { Snapshot } from './types'
+
+export type Table = 'transactions' | 'income_bases' | 'investments' | 'investment_expenses' | 'categories' | 'members' | 'households'
+export interface User { id: string; email: string }
+
+export interface Repo {
+  mode: 'supabase' | 'demo'
+  currentUser(): Promise<User | null>
+  signIn(email: string, password: string): Promise<void>
+  signUp(email: string, password: string): Promise<{ needsConfirm: boolean }>
+  signOut(): Promise<void>
+  load(): Promise<Snapshot | null>
+  createHousehold(name: string, displayName: string): Promise<void>
+  joinHousehold(code: string, displayName: string): Promise<void>
+  insert(table: Table, row: Record<string, unknown>): Promise<string>
+  update(table: Table, id: Record<string, unknown>, patch: Record<string, unknown>): Promise<void>
+  remove(table: Table, id: string): Promise<void>
+  subscribe(onChange: () => void): () => void
+}
+
+// ---------------- Supabase ----------------
+export class SupabaseRepo implements Repo {
+  mode = 'supabase' as const
+  sb: SupabaseClient
+  constructor(url: string, key: string) {
+    this.sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } })
+  }
+  async currentUser() {
+    const { data } = await this.sb.auth.getUser()
+    return data.user ? { id: data.user.id, email: data.user.email ?? '' } : null
+  }
+  async signIn(email: string, password: string) {
+    const { error } = await this.sb.auth.signInWithPassword({ email, password })
+    if (error) throw new Error(traducir(error.message))
+  }
+  async signUp(email: string, password: string) {
+    const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } })
+    if (error) throw new Error(traducir(error.message))
+    return { needsConfirm: !data.session }
+  }
+  async signOut() { await this.sb.auth.signOut() }
+  async load(): Promise<Snapshot | null> {
+    const u = await this.currentUser(); if (!u) return null
+    const { data: me } = await this.sb.from('members').select('household_id').eq('user_id', u.id).maybeSingle()
+    if (!me) return null
+    const h = me.household_id
+    const q = (t: string, order?: string) => { const r = this.sb.from(t).select('*').eq('household_id', h); return order ? r.order(order, { ascending: false }) : r }
+    const [hh, members, ib, cats, txs, invs, ie] = await Promise.all([
+      this.sb.from('households').select('*').eq('id', h).single(),
+      q('members'), q('income_bases'), q('categories'), q('transactions', 'date'), q('investments', 'purchase_date'), q('investment_expenses', 'date'),
+    ])
+    for (const r of [hh, members, ib, cats, txs, invs, ie]) if (r.error) throw new Error(r.error.message)
+    return {
+      household: hh.data, members: members.data!, incomeBases: ib.data!, categories: cats.data!,
+      transactions: txs.data!, investments: invs.data!, investmentExpenses: ie.data!,
+    }
+  }
+  async createHousehold(name: string, displayName: string) {
+    const { error } = await this.sb.rpc('create_household', { p_name: name, p_display_name: displayName })
+    if (error) throw new Error(traducir(error.message))
+  }
+  async joinHousehold(code: string, displayName: string) {
+    const { error } = await this.sb.rpc('join_household', { p_code: code, p_display_name: displayName })
+    if (error) throw new Error(traducir(error.message))
+  }
+  async insert(table: Table, row: Record<string, unknown>) {
+    const { data, error } = await this.sb.from(table).insert(row).select().single()
+    if (error) throw new Error(traducir(error.message))
+    return (data as { id?: string }).id ?? ''
+  }
+  async update(table: Table, id: Record<string, unknown>, patch: Record<string, unknown>) {
+    let q = this.sb.from(table).update(patch)
+    for (const [k, v] of Object.entries(id)) q = q.eq(k, v as string)
+    const { error } = await q
+    if (error) throw new Error(traducir(error.message))
+  }
+  async remove(table: Table, id: string) {
+    const { error } = await this.sb.from(table).delete().eq('id', id)
+    if (error) throw new Error(traducir(error.message))
+  }
+  subscribe(onChange: () => void) {
+    const ch = this.sb.channel('cambios')
+    for (const t of ['transactions', 'investments', 'investment_expenses', 'income_bases']) {
+      ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => onChange())
+    }
+    ch.subscribe()
+    return () => { void this.sb.removeChannel(ch) }
+  }
+}
+
+function traducir(msg: string) {
+  if (/Invalid login/i.test(msg)) return 'Correo o contraseña incorrectos'
+  if (/Email not confirmed/i.test(msg)) return 'Confirma tu correo antes de entrar'
+  if (/already registered/i.test(msg)) return 'Ese correo ya está registrado'
+  if (/Password should be/i.test(msg)) return 'La contraseña debe tener al menos 8 caracteres'
+  return msg
+}
+
+// ---------------- Modo demo (solo en este celular) ----------------
+type DB = Record<string, Record<string, unknown>[]>
+const KEY = 'finanzas-demo-v1'
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36))
+
+export class DemoRepo implements Repo {
+  mode = 'demo' as const
+  private listeners = new Set<() => void>()
+  private storage: Storage
+  constructor(storage: Storage = localStorage) { this.storage = storage }
+  private db(): DB { return JSON.parse(this.storage.getItem(KEY) ?? '{}') }
+  private save(db: DB) { this.storage.setItem(KEY, JSON.stringify(db)); this.listeners.forEach(l => l()) }
+  async currentUser() { const db = this.db(); return (db.session?.[0] as unknown as User) ?? null }
+  async signIn(email: string) { const db = this.db(); db.session = [{ id: 'demo-user', email }]; this.save(db) }
+  async signUp(email: string) { await this.signIn(email); return { needsConfirm: false } }
+  async signOut() { const db = this.db(); delete db.session; this.save(db) }
+  async load(): Promise<Snapshot | null> {
+    const db = this.db(); const h = db.households?.[0]
+    if (!h) return null
+    const all = (t: string) => (db[t] ?? []) as never[]
+    const byDate = (t: string, f: string) => [...all(t)].sort((a, b) => String(b[f]).localeCompare(String(a[f])))
+    return {
+      household: h as never, members: all('members'), incomeBases: all('income_bases'), categories: all('categories'),
+      transactions: byDate('transactions', 'date'), investments: byDate('investments', 'purchase_date'), investmentExpenses: byDate('investment_expenses', 'date'),
+    }
+  }
+  async createHousehold(name: string, displayName: string) {
+    const db = this.db(); const id = uid()
+    db.households = [{ id, name, join_code: 'DEMO', cycle_start_day: 1 }]
+    db.members = [
+      { household_id: id, user_id: 'demo-user', display_name: displayName, pay_frequency: 'mensual', pay_days: [30] },
+      { household_id: id, user_id: 'demo-pareja', display_name: 'Pareja', pay_frequency: 'quincenal', pay_days: [15, 30] },
+    ]
+    const c = (name: string, kind: string, default_scope: string, icon: string) => ({ id: uid(), household_id: id, name, kind, default_scope, icon })
+    db.categories = [
+      c('Luz', 'gasto', 'hogar', '💡'), c('Agua', 'gasto', 'hogar', '🚰'), c('Gas', 'gasto', 'hogar', '🔥'), c('Internet', 'gasto', 'hogar', '📶'),
+      c('Arriendo', 'gasto', 'hogar', '🏠'), c('Administración', 'gasto', 'hogar', '🏢'), c('Mercado', 'gasto', 'hogar', '🛒'), c('Mascotas', 'gasto', 'hogar', '🐾'),
+      c('Transporte', 'gasto', 'personal', '🚌'), c('Salud', 'gasto', 'personal', '🩺'), c('Ropa', 'gasto', 'personal', '👕'), c('Celular', 'gasto', 'personal', '📱'),
+      c('Ocio', 'gasto', 'personal', '🎉'), c('Otros', 'gasto', 'personal', '•'),
+      c('Salario', 'ingreso', 'personal', '💼'), c('Prima / bono', 'ingreso', 'personal', '🎁'), c('Venta inversión', 'ingreso', 'personal', '📈'), c('Otros ingresos', 'ingreso', 'personal', '➕'),
+    ]
+    this.save(db)
+  }
+  async joinHousehold() { throw new Error('En modo demo no se puede unir a otro hogar') }
+  async insert(table: Table, row: Record<string, unknown>) {
+    const db = this.db(); const id = uid()
+    const hid = (db.households?.[0] as { id: string } | undefined)?.id
+    db[table] = [...(db[table] ?? []), { id, household_id: hid, ...row }]
+    this.save(db); return id
+  }
+  async update(table: Table, id: Record<string, unknown>, patch: Record<string, unknown>) {
+    const db = this.db()
+    db[table] = (db[table] ?? []).map(r => Object.entries(id).every(([k, v]) => r[k] === v) ? { ...r, ...patch } : r)
+    this.save(db)
+  }
+  async remove(table: Table, id: string) {
+    const db = this.db()
+    db[table] = (db[table] ?? []).filter(r => r.id !== id)
+    if (table === 'investments') db.investment_expenses = (db.investment_expenses ?? []).filter(r => r.investment_id !== id)
+    this.save(db)
+  }
+  subscribe(onChange: () => void) { this.listeners.add(onChange); return () => { this.listeners.delete(onChange) } }
+}
+
+export function makeRepo(): Repo {
+  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
+  const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+  if (url && key && localStorage.getItem('forzar-demo') !== '1') return new SupabaseRepo(url, key)
+  return new DemoRepo()
+}

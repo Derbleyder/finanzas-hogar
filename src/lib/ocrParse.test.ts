@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest'
+import { findDate, parseDocument, parseMoney } from './ocrParse'
+import { cell } from './csv'
+
+describe('parseMoney', () => {
+  it.each([['$ 1.234.567', 1234567], ['1,234,567.50', 1234567.5], ['2.500.000,00', 2500000], ['850000', 850000], ['$185.430', 185430]])('%s', (s, v) => expect(parseMoney(s)).toBe(v))
+  it('vacío', () => expect(parseMoney('abc')).toBeNull())
+})
+describe('fechas', () => {
+  it.each([['Fecha: 30/11/2026', '2026-11-30'], ['2026-12-05', '2026-12-05'], ['Pagado el 15 de noviembre de 2026', '2026-11-15'], ['Fecha límite 5 DIC 2026', '2026-12-05']])('%s', (s, v) => expect(findDate(s)).toBe(v))
+})
+describe('desprendible de nómina', () => {
+  const t = `EMPRESA SAS  NIT 900.123.456-7
+COMPROBANTE DE PAGO DE NOMINA
+Periodo: 16/11/2026 al 30/11/2026
+Empleado: ANDRES
+SALARIO BASICO   $ 7.000.000
+DEVENGADOS
+Sueldo quincena  3.500.000
+Aux. conectividad  100.000
+DEDUCCIONES
+Salud 4%  140.000
+Pension 4%  140.000
+TOTAL DEVENGADO 3.600.000
+NETO A PAGAR $ 3.320.000`
+  it('lee neto, básico y fecha', () => {
+    const s = parseDocument(t)
+    expect(s).toMatchObject({ kind: 'ingreso', amount: 3320000, basicSalary: 7000000, categoryName: 'Salario', date: '2026-11-16' })
+  })
+})
+describe('factura de servicio', () => {
+  it('luz va al hogar', () => {
+    const s = parseDocument(`ENEL Colombia\nEnergía eléctrica\nConsumo 145 kWh\nFecha de pago oportuno 12/12/2026\nTOTAL A PAGAR $ 186.450`)
+    expect(s).toMatchObject({ kind: 'gasto', scope: 'hogar', categoryName: 'Luz', amount: 186450, date: '2026-12-12' })
+  })
+  it('recibo desconocido queda personal', () => {
+    expect(parseDocument('Tienda X\nTotal 45.000')).toMatchObject({ scope: 'personal', amount: 45000, categoryName: null })
+  })
+})
+describe('csv', () => {
+  it('neutraliza fórmulas', () => { expect(cell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`); expect(cell(-5)).toBe('-5') })
+})
