@@ -25,7 +25,7 @@ TOTAL DEVENGADO 3.600.000
 NETO A PAGAR $ 3.320.000`
   it('lee neto, básico y fecha', () => {
     const s = parseDocument(t)
-    expect(s).toMatchObject({ kind: 'ingreso', amount: 3320000, basicSalary: 7000000, categoryName: 'Salario', date: '2026-11-16' })
+    expect(s).toMatchObject({ kind: 'ingreso', amount: 3320000, basicSalary: 7000000, categoryName: 'Salario', date: '2026-11-30' })
   })
 })
 describe('factura de servicio', () => {

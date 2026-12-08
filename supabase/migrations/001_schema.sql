@@ -117,20 +117,21 @@ create or replace function public.enforce_member_refs() returns trigger
 language plpgsql set search_path = public as $$
 declare uid uuid;
 begin
-  uid := case tg_table_name
-    when 'transactions' then new.user_id
-    when 'income_bases' then new.user_id
-    when 'investments' then new.owner_id
-    else null end;
+  uid := null;
+  if tg_table_name in ('transactions','income_bases') then
+    uid := (to_jsonb(new)->>'user_id')::uuid;
+  elsif tg_table_name = 'investments' then
+    uid := (to_jsonb(new)->>'owner_id')::uuid;
+  end if;
   if uid is not null and not exists(select 1 from public.members where household_id = new.household_id and user_id = uid) then
     raise exception 'El usuario no pertenece al hogar';
   end if;
-  if tg_table_name = 'transactions' and new.category_id is not null
-     and not exists(select 1 from public.categories c where c.id = new.category_id and c.household_id = new.household_id) then
+  if tg_table_name = 'transactions' and (to_jsonb(new)->>'category_id') is not null
+     and not exists(select 1 from public.categories c where c.id = (to_jsonb(new)->>'category_id')::uuid and c.household_id = new.household_id) then
     raise exception 'Categoría inválida';
   end if;
   if tg_table_name = 'investment_expenses'
-     and not exists(select 1 from public.investments i where i.id = new.investment_id and i.household_id = new.household_id) then
+     and not exists(select 1 from public.investments i where i.id = (to_jsonb(new)->>'investment_id')::uuid and i.household_id = new.household_id) then
     raise exception 'Inversión inválida';
   end if;
   return new;

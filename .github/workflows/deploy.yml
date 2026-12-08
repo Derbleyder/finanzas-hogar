@@ -13,6 +13,11 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm test
+      - name: Pruebas de seguridad de la base de datos (RLS)
+        run: |
+          sudo systemctl start postgresql
+          cp -r supabase /tmp/sb && chmod -R a+rX /tmp/sb
+          sudo -u postgres sh /tmp/sb/tests/run.sh
       - run: npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/

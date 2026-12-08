@@ -82,8 +82,12 @@ export function parseDocument(text: string): OcrSuggestion {
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
   const n = norm(text)
   const isPayslip = /(nomina|desprendible|comprobante de pago|devengado|deducciones|salario|sueldo|neto a pagar|colilla)/.test(n)
-  const date = findDate(text)
+  let date = findDate(text)
   if (isPayslip) {
+    // Preferir la fecha de pago o el final del periodo ("del 16/11 al 30/11")
+    const payLine = lines.find(l => /fecha\s*de\s*pago/.test(norm(l)))
+    const alMatch = norm(text).match(/\bal\s+(\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}[-/.]\d{1,2}[-/.]\d{1,2})/)
+    date = (payLine && findDate(payLine)) || (alMatch && findDate(alMatch[1])) || date
     const net = findAmount(lines, [/neto\s*a\s*pagar/, /total\s*a\s*pagar/, /neto\s*pagado/, /valor\s*neto/, /\bneto\b/, /total\s*devengado/])
     const basic = findAmount(lines, [/(salario|sueldo)\s*basico/, /basico/, /(salario|sueldo)\b/])
     return { kind: 'ingreso', scope: 'personal', amount: net ?? basic, basicSalary: basic, date, categoryName: 'Salario', description: 'Nómina (desprendible)' }
