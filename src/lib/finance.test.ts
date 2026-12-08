@@ -77,3 +77,32 @@ describe('inversiones', () => {
     expect(s.monthlyRoi!).toBeGreaterThan(0)
   })
 })
+
+describe('revisión Codex: redondeo, ciclos e inversiones', () => {
+  it('las partes suman exactamente el gasto (sin crear ni perder plata)', () => {
+    const half: IncomeBase[] = [{ id: 'x', user_id: A, amount: 1, effective_from: '2026-01-01' }, { id: 'y', user_id: B, amount: 1, effective_from: '2026-01-01' }]
+    for (const amt of [1, 3, 101, 333_333, 1_000_001]) {
+      const s = summarize(periodOf(2026, 11, 1), members, half, [tx({ amount: amt, date: '2026-11-02' })], [], [])
+      expect(s.members[0].hogarDue + s.members[1].hogarDue).toBe(amt)
+      expect(s.members[0].settlement + s.members[1].settlement).toBe(0)
+    }
+    const s3 = summarize(periodOf(2026, 11, 1), members, bases, [tx({ amount: 100_001, date: '2026-11-02' })], [], [])
+    expect(s3.members[0].hogarDue + s3.members[1].hogarDue).toBe(100_001)
+  })
+  it('cambiar el día de inicio no reescribe periodos pasados', async () => {
+    const { periodAt, prevPeriod, nextPeriod } = await import('./finance')
+    const h = [{ day: 1, from: '2000-01-01' }, { day: 25, from: '2026-12-25' }]
+    expect(periodAt(h, '2026-11-15')).toMatchObject({ start: '2026-11-01', end: '2026-11-30' })
+    const dic = periodAt(h, '2026-12-10')
+    expect(dic).toMatchObject({ start: '2026-12-01', end: '2026-12-24' })
+    const nuevo = nextPeriod(h, dic)
+    expect(nuevo).toMatchObject({ start: '2026-12-25', end: '2027-01-24' })
+    expect(prevPeriod(h, nuevo).start).toBe('2026-12-01')
+    expect(nextPeriod(h, nuevo).start).toBe('2027-01-25')
+  })
+  it('compra y venta de inversiones cuentan en el flujo del periodo', () => {
+    const inv: Investment = { id: 'i', owner_id: A, type: 'ganado', name: 'Lote', details: {}, purchase_cost: 1_000_000, purchase_date: '2026-11-03', status: 'vendida', sale_price: 1_500_000, sale_costs: 100_000, sale_date: '2026-11-20', notes: null }
+    const s = summarize(periodOf(2026, 11, 1), members, bases, [], [{ id: 'e', investment_id: 'i', date: '2026-11-10', concept: 'x', amount: 50_000 }], [inv])
+    expect(s.members[0].investments).toBe(1_000_000 + 50_000 - 1_400_000)
+  })
+})

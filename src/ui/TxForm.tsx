@@ -24,7 +24,7 @@ export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapsho
     const c = snap.categories.find(x => x.id === id)
     if (c && kind === 'gasto') setScope(c.default_scope) // ej: Luz -> Hogar automáticamente
   }
-  function changeKind(k: Kind) { setKind(k); setCatId(''); setScope(k === 'ingreso' ? 'personal' : 'hogar') }
+  function changeKind(k: Kind) { setKind(k); setCatId(''); setScope(k === 'ingreso' ? 'personal' : 'hogar'); if (k === 'ingreso') setWho(userId) }
 
   async function onFile(f: File | undefined) {
     if (!f) return
@@ -55,18 +55,15 @@ export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapsho
     const n = parseMoney(amount)
     if (!n || n <= 0) return setErr('Escribe un valor válido')
     if (!date) return setErr('Escribe la fecha')
+    const b = kind === 'ingreso' && updBasic ? parseMoney(basic) : null
+    if (kind === 'ingreso' && updBasic && (!b || b <= 0)) return setErr('Escribe el ingreso básico o desmarca la casilla')
+    if (kind === 'ingreso' && who !== userId) return setErr('Cada uno registra sus propios ingresos')
     setBusy(true)
     try {
-      await repo.insert('transactions', {
+      await repo.addTransaction({
         kind, scope: kind === 'ingreso' ? 'personal' : scope, category_id: catId || null, amount: n, date,
-        user_id: who, description: desc.trim().slice(0, 200) || null, is_basic_income: kind === 'ingreso' && updBasic,
-      })
-      const b = parseMoney(basic)
-      if (kind === 'ingreso' && updBasic && b) {
-        const exists = snap.incomeBases.find(x => x.user_id === who && x.effective_from === date)
-        if (exists) await repo.update('income_bases', { id: exists.id }, { amount: b })
-        else await repo.insert('income_bases', { user_id: who, amount: b, effective_from: date })
-      }
+        user_id: who, description: desc.trim().slice(0, 200) || null,
+      }, b)
       onSaved(); onClose()
     } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
   }

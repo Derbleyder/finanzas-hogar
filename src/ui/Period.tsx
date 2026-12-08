@@ -1,11 +1,14 @@
-import { periodOf, shiftPeriod } from '../lib/finance'
-export function PeriodNav({ periodKey, startDay, set }: { periodKey: string; startDay: number; set: (k: string) => void }) {
-  const p = periodOf(+periodKey.slice(0, 4), +periodKey.slice(5, 7), startDay)
+import type { CycleChange, Period } from '../lib/finance'
+import { nextPeriod, periodAt, prevPeriod } from '../lib/finance'
+
+export const currentPeriod = (h: CycleChange[], anchor: string): Period => periodAt(h, anchor)
+
+export function PeriodNav({ period, history, set }: { period: Period; history: CycleChange[]; set: (anchor: string) => void }) {
   return (
     <div className="period">
-      <button aria-label="Periodo anterior" onClick={() => set(shiftPeriod(p, -1, startDay).key)}>‹</button>
-      <div className="center"><strong>{p.label}</strong><div className="muted xs">{p.start} → {p.end}</div></div>
-      <button aria-label="Periodo siguiente" onClick={() => set(shiftPeriod(p, 1, startDay).key)}>›</button>
+      <button aria-label="Periodo anterior" onClick={() => set(prevPeriod(history, period).start)}>‹</button>
+      <div className="center"><strong>{period.label}</strong><div className="muted xs">{period.start} → {period.end}</div></div>
+      <button aria-label="Periodo siguiente" onClick={() => set(nextPeriod(history, period).start)}>›</button>
     </div>
   )
 }

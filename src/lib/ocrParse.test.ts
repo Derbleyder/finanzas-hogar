@@ -40,3 +40,9 @@ describe('factura de servicio', () => {
 describe('csv', () => {
   it('neutraliza fórmulas', () => { expect(cell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`); expect(cell(-5)).toBe('-5') })
 })
+describe('revisión Codex', () => {
+  it('quita tildes', async () => { const { norm } = await import('./ocrParse'); expect(norm('Energía Eléctrica Básico')).toBe('energia electrica basico') })
+  it('rechaza fechas imposibles', () => { expect(findDate('31/02/2026')).toBeNull(); expect(findDate('2026-12-08')).toBe('2026-12-08') })
+  it('rechaza negativos', () => { expect(parseMoney('-100000')).toBeNull() })
+  it('nómina con tildes', () => { expect(parseDocument('Nómina\nSalario básico 2.000.000\nNeto a pagar 1.800.000').basicSalary).toBe(2000000) })
+})

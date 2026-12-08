@@ -1,24 +1,27 @@
 import { useState } from 'react'
 import type { Repo } from '../lib/repo'
 import type { Snapshot } from '../lib/types'
-import { fmt, inPeriod, periodOf } from '../lib/finance'
-import { PeriodNav } from './Period'
+import { fmt, inPeriod } from '../lib/finance'
+import { PeriodNav, currentPeriod } from './Period'
 
-export function Movements({ snap, repo, periodKey, setPeriodKey, onChange }: { snap: Snapshot; repo: Repo; periodKey: string; setPeriodKey: (k: string) => void; onChange: () => void }) {
+export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: { snap: Snapshot; repo: Repo; userId: string; anchor: string; setAnchor: (k: string) => void; onChange: () => void }) {
+  const [err, setErr] = useState('')
   const [filter, setFilter] = useState<'todos' | 'hogar' | 'personal' | 'ingreso'>('todos')
-  const sd = snap.household.cycle_start_day
-  const p = periodOf(+periodKey.slice(0, 4), +periodKey.slice(5, 7), sd)
+  const hist = snap.household.cycle_history ?? []
+  const p = currentPeriod(hist, anchor)
   const list = snap.transactions.filter(t => inPeriod(t.date, p)).filter(t =>
     filter === 'todos' || (filter === 'ingreso' ? t.kind === 'ingreso' : t.kind === 'gasto' && t.scope === filter))
   const name = (id: string) => snap.members.find(m => m.user_id === id)?.display_name ?? '—'
   const cat = (id: string | null) => snap.categories.find(c => c.id === id)
   async function del(id: string) {
     if (!window.confirm('¿Eliminar este movimiento?')) return
-    await repo.remove('transactions', id); onChange()
+    setErr('')
+    try { await repo.remove('transactions', id); onChange() } catch (e) { setErr((e as Error).message) }
   }
   return (
     <>
-      <PeriodNav periodKey={periodKey} startDay={sd} set={setPeriodKey} />
+      <PeriodNav period={p} history={hist} set={setAnchor} />
+      {err && <div className="err">{err}</div>}
       <div className="seg" style={{ marginBottom: 12 }}>
         {(['todos', 'hogar', 'personal', 'ingreso'] as const).map(f => <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{f === 'ingreso' ? 'Ingresos' : f[0].toUpperCase() + f.slice(1)}</button>)}
       </div>
@@ -33,7 +36,7 @@ export function Movements({ snap, repo, periodKey, setPeriodKey, onChange }: { s
             </div>
             <div className="center">
               <strong className={t.kind === 'ingreso' ? 'pos' : ''}>{t.kind === 'ingreso' ? '+' : '−'}{fmt(t.amount)}</strong>
-              <div><button className="linkbtn xs" onClick={() => del(t.id)}>eliminar</button></div>
+              {(!t.created_by || t.created_by === userId) && <div><button className="linkbtn xs" onClick={() => del(t.id)}>eliminar</button></div>}
             </div>
           </div>
         ))}

@@ -42,6 +42,34 @@ export function shiftPeriod(p: Period, delta: number, startDay: number): Period 
 }
 export const inPeriod = (date: string, p: Period) => date >= p.start && date <= p.end
 
+// ---------- Ciclos con historial (cambiar el día no reescribe el pasado) ----------
+export interface CycleChange { day: number; from: string }
+export function nextDay(s: string) {
+  const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)
+  return d.toISOString().slice(0, 10)
+}
+function settingAt(h: CycleChange[], date: string): CycleChange {
+  const sorted = [...h].sort((a, b) => a.from.localeCompare(b.from))
+  let cur = sorted[0] ?? { day: 1, from: '0000-01-01' }
+  for (const c of sorted) if (c.from <= date) cur = c
+  return cur
+}
+/** Periodo que contiene `date`, respetando el historial de días de inicio. */
+export function periodAt(history: CycleChange[], date: string): Period {
+  const h = history.length ? history : [{ day: 1, from: '0000-01-01' }]
+  const s = settingAt(h, date)
+  const base = periodFor(date, s.day)
+  let start = base.start < s.from ? s.from : base.start
+  let end = base.end
+  const next = [...h].sort((a, b) => a.from.localeCompare(b.from)).find(c => c.from > date)
+  if (next && next.from <= end) end = prevDay(next.from)
+  if (start > date) start = date
+  const label = start === base.start && end === base.end ? base.label : `${start.slice(8)}/${start.slice(5, 7)} – ${end.slice(8)}/${end.slice(5, 7)} ${end.slice(0, 4)}`
+  return { key: start, start, end, label }
+}
+export const prevPeriod = (h: CycleChange[], p: Period) => periodAt(h, prevDay(p.start))
+export const nextPeriod = (h: CycleChange[], p: Period) => periodAt(h, nextDay(p.end))
+
 // ---------- Reparto proporcional ----------
 /** Ingreso básico vigente para un usuario en una fecha (último con effective_from <= fecha). */
 export function basicIncomeAt(bases: IncomeBase[], userId: string, date: string): number {
@@ -79,13 +107,23 @@ export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs
   const hogar = t.filter(x => x.kind === 'gasto' && x.scope === 'hogar')
   const hogarTotal = hogar.reduce((a, x) => a + Number(x.amount), 0)
   const owner = new Map(investments.map(i => [i.id, i.owner_id]))
+  // Partes enteras que suman exactamente el total (el residuo va al de mayor porcentaje)
+  const totalInt = Math.round(hogarTotal)
+  const dues: Record<string, number> = {}
+  let assigned = 0
+  members.forEach(m => { dues[m.user_id] = Math.floor(totalInt * sh[m.user_id]); assigned += dues[m.user_id] })
+  const order = [...members].sort((a, b) => (totalInt * sh[b.user_id] % 1) - (totalInt * sh[a.user_id] % 1) || sh[b.user_id] - sh[a.user_id])
+  for (let i = 0; assigned < totalInt && order.length; i = (i + 1) % order.length) { dues[order[i].user_id]++; assigned++ }
   const ms: MemberSummary[] = members.map(m => {
     const mine = t.filter(x => x.user_id === m.user_id)
     const income = mine.filter(x => x.kind === 'ingreso').reduce((a, x) => a + Number(x.amount), 0)
     const personal = mine.filter(x => x.kind === 'gasto' && x.scope === 'personal').reduce((a, x) => a + Number(x.amount), 0)
     const hogarPaid = mine.filter(x => x.kind === 'gasto' && x.scope === 'hogar').reduce((a, x) => a + Number(x.amount), 0)
+    // Flujo neto de inversiones: compras + gastos − ventas netas del periodo
     const investmentsSpent = invExp.filter(e => inPeriod(e.date, p) && owner.get(e.investment_id) === m.user_id).reduce((a, e) => a + Number(e.amount), 0)
-    const hogarDue = round(hogarTotal * sh[m.user_id])
+      + investments.filter(i => i.owner_id === m.user_id && inPeriod(i.purchase_date, p)).reduce((a, i) => a + Number(i.purchase_cost), 0)
+      - investments.filter(i => i.owner_id === m.user_id && i.status === 'vendida' && i.sale_date && inPeriod(i.sale_date, p)).reduce((a, i) => a + Number(i.sale_price ?? 0) - Number(i.sale_costs), 0)
+    const hogarDue = dues[m.user_id]
     return {
       user_id: m.user_id, name: m.display_name, share: sh[m.user_id], income, personal, hogarPaid, hogarDue,
       investments: investmentsSpent, balance: income - personal - hogarDue - investmentsSpent, settlement: hogarPaid - hogarDue,
@@ -94,7 +132,8 @@ export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs
   let transfer: PeriodSummary['transfer'] = null
   if (ms.length === 2) {
     const [a, b] = ms
-    if (Math.abs(a.settlement) >= 1) transfer = a.settlement > 0 ? { from: b.user_id, to: a.user_id, amount: a.settlement } : { from: a.user_id, to: b.user_id, amount: -a.settlement }
+    const st = Math.round(a.settlement)
+    if (st !== 0) transfer = st > 0 ? { from: b.user_id, to: a.user_id, amount: st } : { from: a.user_id, to: b.user_id, amount: -st }
   }
   const cats = new Map<string | null, number>()
   for (const x of t) if (x.kind === 'gasto') cats.set(x.category_id, (cats.get(x.category_id) ?? 0) + Number(x.amount))

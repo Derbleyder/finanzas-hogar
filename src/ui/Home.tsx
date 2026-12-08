@@ -1,17 +1,17 @@
 import type { Snapshot } from '../lib/types'
-import { fmt, payDatesIn, pct, periodOf, summarize } from '../lib/finance'
-import { PeriodNav } from './Period'
+import { fmt, payDatesIn, pct, summarize } from '../lib/finance'
+import { PeriodNav, currentPeriod } from './Period'
 
-export function Home({ snap, periodKey, setPeriodKey }: { snap: Snapshot; periodKey: string; setPeriodKey: (k: string) => void }) {
-  const sd = snap.household.cycle_start_day
-  const p = periodOf(+periodKey.slice(0, 4), +periodKey.slice(5, 7), sd)
+export function Home({ snap, anchor, setAnchor }: { snap: Snapshot; anchor: string; setAnchor: (k: string) => void }) {
+  const hist = snap.household.cycle_history ?? []
+  const p = currentPeriod(hist, anchor)
   const s = summarize(p, snap.members, snap.incomeBases, snap.transactions, snap.investmentExpenses, snap.investments)
   const name = (id: string) => snap.members.find(m => m.user_id === id)?.display_name ?? '—'
   const cat = (id: string | null) => snap.categories.find(c => c.id === id)
   const [a, b] = s.members
   return (
     <>
-      <PeriodNav periodKey={periodKey} startDay={sd} set={setPeriodKey} />
+      <PeriodNav period={p} history={hist} set={setAnchor} />
       <div className="card">
         <div className="muted">Resultado del periodo (ambos)</div>
         <div className={'big ' + (s.totalBalance >= 0 ? 'pos' : 'neg')}>{s.totalBalance >= 0 ? 'Sobran ' : 'Faltan '}{fmt(Math.abs(s.totalBalance))}</div>
@@ -39,7 +39,7 @@ export function Home({ snap, periodKey, setPeriodKey }: { snap: Snapshot; period
           <div className="row"><span>Ingresos</span><strong className="pos">{fmt(m.income)}</strong></div>
           <div className="row"><span>Su parte del hogar ({pct(m.share)})</span><strong>−{fmt(m.hogarDue)}</strong></div>
           <div className="row"><span>Gastos personales</span><strong>−{fmt(m.personal)}</strong></div>
-          {m.investments > 0 && <div className="row"><span>Gastos en inversiones</span><strong>−{fmt(m.investments)}</strong></div>}
+          {m.investments !== 0 && <div className="row"><span>Inversiones (compras y gastos − ventas)</span><strong>{m.investments > 0 ? '−' : '+'}{fmt(Math.abs(m.investments))}</strong></div>}
           <div className="row"><span>{m.balance >= 0 ? 'Le sobra' : 'Le falta'}</span><strong className={m.balance >= 0 ? 'pos' : 'neg'}>{fmt(Math.abs(m.balance))}</strong></div>
           {(() => { const mem = snap.members.find(x => x.user_id === m.user_id)!; const d = payDatesIn(mem, p); return d.length ? <div className="muted">Pago {mem.pay_frequency}: {d.join(', ')}</div> : null })()}
         </div>

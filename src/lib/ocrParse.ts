@@ -13,10 +13,10 @@ export interface OcrSuggestion {
 
 /** Convierte "$ 1.234.567,89", "1,234,567.89" o "1234567" a número. */
 export function parseMoney(raw: string): number | null {
-  let s = raw.replace(/[^\d.,]/g, '')
+  if (/^\s*-/.test(raw)) return null // negativos no válidos
+  const s = raw.replace(/[^\d.,]/g, '')
   if (!s || !/\d/.test(s)) return null
   const lastDot = s.lastIndexOf('.'), lastComma = s.lastIndexOf(',')
-  const decSep = lastDot > lastComma ? '.' : ','
   const decIdx = Math.max(lastDot, lastComma)
   // Es decimal solo si hay 1-2 dígitos al final
   if (decIdx >= 0 && s.length - decIdx - 1 <= 2 && s.length - decIdx - 1 > 0) {
@@ -24,7 +24,6 @@ export function parseMoney(raw: string): number | null {
     const n = Number(int + '.' + s.slice(decIdx + 1))
     return Number.isFinite(n) ? n : null
   }
-  void decSep
   const n = Number(s.replace(/[.,]/g, ''))
   return Number.isFinite(n) && n > 0 ? n : null
 }
@@ -38,7 +37,7 @@ function moneyInLine(line: string): number | null {
   return vals.length ? vals[vals.length - 1] : null
 }
 
-function norm(s: string) { return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() }
+export function norm(s: string) { return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase() }
 
 function findAmount(lines: string[], keys: RegExp[]): number | null {
   for (const k of keys) {
@@ -64,7 +63,8 @@ export function findDate(text: string): string | null {
   return null
 }
 function iso(y: number, mo: number, d: number) {
-  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null
+  if (mo < 1 || mo > 12 || d < 1) return null
+  if (d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return null // ej. 31 de febrero
   return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
 }
 

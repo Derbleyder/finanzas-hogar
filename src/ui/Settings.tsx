@@ -64,8 +64,17 @@ export function Settings({ snap, repo, user, onChange }: { snap: Snapshot; repo:
         <label className="f">El mes empieza el día</label>
         <div className="seg">{[1, 5, 10, 15, 20, 25].map(d => <button key={d} className={cycle === d ? 'on' : ''} onClick={() => setCycle(d)}>{d}</button>)}</div>
         <p className="muted">Cada periodo arranca en cero ese día. El historial anterior se conserva.</p>
-        <button className="btn block" onClick={() => run(() => repo.update('households', { id: snap.household.id }, { name: hname.trim(), cycle_start_day: cycle }), 'Hogar actualizado')}>Guardar hogar</button>
-        {snap.members.length < 2 && repo.mode === 'supabase' && <div className="ok">Código para que tu pareja se una: <strong style={{ fontSize: 20, letterSpacing: 2 }}>{snap.household.join_code}</strong><br />Ella crea su cuenta en la app y elige "Unirme con código".</div>}
+        <button className="btn block" onClick={() => run(async () => {
+          if (hname.trim() !== snap.household.name) await repo.update('households', { id: snap.household.id }, { name: hname.trim() })
+          if (cycle !== snap.household.cycle_start_day) await repo.setCycleStart(cycle)
+        }, cycle !== snap.household.cycle_start_day ? `Listo. Los periodos empiezan el día ${cycle} desde la próxima vez que llegue ese día.` : 'Hogar actualizado')}>Guardar hogar</button>
+        {snap.members.length < 2 && repo.mode === 'supabase' && (() => {
+          const vigente = snap.household.join_code_expires_at && new Date(snap.household.join_code_expires_at) > new Date()
+          return <div className="ok">
+            {vigente ? <>Código para que tu pareja se una: <strong style={{ fontSize: 18, letterSpacing: 1, wordBreak: 'break-all' }}>{snap.household.join_code}</strong><br />Vence el {new Date(snap.household.join_code_expires_at!).toLocaleDateString('es-CO')} y sirve una sola vez.</> : 'No hay código vigente.'}
+            <br /><button className="linkbtn" onClick={() => run(() => repo.rotateJoinCode(), 'Código nuevo generado')}>Generar código nuevo</button>
+          </div>
+        })()}
         {snap.members.length === 2 && <p className="muted">Integrantes: {snap.members.map(m => m.display_name).join(' y ')}</p>}
       </div>
       {msg && <div className="ok">{msg}</div>}{err && <div className="err">{err}</div>}

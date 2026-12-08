@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { Snapshot } from './types'
+import type { NewTx, Snapshot } from './types'
 
 export type Table = 'transactions' | 'income_bases' | 'investments' | 'investment_expenses' | 'categories' | 'members' | 'households'
 export interface User { id: string; email: string }
@@ -13,6 +13,9 @@ export interface Repo {
   load(): Promise<Snapshot | null>
   createHousehold(name: string, displayName: string): Promise<void>
   joinHousehold(code: string, displayName: string): Promise<void>
+  addTransaction(tx: NewTx, basic: number | null): Promise<void>
+  setCycleStart(day: number): Promise<void>
+  rotateJoinCode(): Promise<void>
   insert(table: Table, row: Record<string, unknown>): Promise<string>
   update(table: Table, id: Record<string, unknown>, patch: Record<string, unknown>): Promise<void>
   remove(table: Table, id: string): Promise<void>
@@ -61,7 +64,23 @@ export class SupabaseRepo implements Repo {
     if (error) throw new Error(traducir(error.message))
   }
   async joinHousehold(code: string, displayName: string) {
-    const { error } = await this.sb.rpc('join_household', { p_code: code, p_display_name: displayName })
+    const { data, error } = await this.sb.rpc('join_household', { p_code: code, p_display_name: displayName })
+    if (error) throw new Error(traducir(error.message))
+    if (!data) throw new Error('Código inválido o vencido. Pide uno nuevo a tu pareja.')
+  }
+  async addTransaction(tx: NewTx, basic: number | null) {
+    const { error } = await this.sb.rpc('add_transaction', {
+      p_kind: tx.kind, p_scope: tx.scope, p_category: tx.category_id, p_amount: tx.amount, p_date: tx.date,
+      p_user: tx.user_id, p_description: tx.description, p_basic: basic,
+    })
+    if (error) throw new Error(traducir(error.message))
+  }
+  async setCycleStart(day: number) {
+    const { error } = await this.sb.rpc('set_cycle_start', { p_day: day })
+    if (error) throw new Error(traducir(error.message))
+  }
+  async rotateJoinCode() {
+    const { error } = await this.sb.rpc('rotate_join_code')
     if (error) throw new Error(traducir(error.message))
   }
   async insert(table: Table, row: Record<string, unknown>) {
@@ -72,16 +91,18 @@ export class SupabaseRepo implements Repo {
   async update(table: Table, id: Record<string, unknown>, patch: Record<string, unknown>) {
     let q = this.sb.from(table).update(patch)
     for (const [k, v] of Object.entries(id)) q = q.eq(k, v as string)
-    const { error } = await q
+    const { data, error } = await q.select()
     if (error) throw new Error(traducir(error.message))
+    if (!data?.length) throw new Error('No tienes permiso para cambiar este registro')
   }
   async remove(table: Table, id: string) {
-    const { error } = await this.sb.from(table).delete().eq('id', id)
+    const { data, error } = await this.sb.from(table).delete().eq('id', id).select()
     if (error) throw new Error(traducir(error.message))
+    if (!data?.length) throw new Error('Solo quien lo registró puede eliminarlo')
   }
   subscribe(onChange: () => void) {
     const ch = this.sb.channel('cambios')
-    for (const t of ['transactions', 'investments', 'investment_expenses', 'income_bases']) {
+    for (const t of ['transactions', 'investments', 'investment_expenses', 'income_bases', 'households', 'members']) {
       ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => onChange())
     }
     ch.subscribe()
@@ -125,7 +146,7 @@ export class DemoRepo implements Repo {
   }
   async createHousehold(name: string, displayName: string) {
     const db = this.db(); const id = uid()
-    db.households = [{ id, name, join_code: 'DEMO', cycle_start_day: 1 }]
+    db.households = [{ id, name, join_code: 'DEMO', cycle_start_day: 1, cycle_history: [{ day: 1, from: '2000-01-01' }] }]
     db.members = [
       { household_id: id, user_id: 'demo-user', display_name: displayName, pay_frequency: 'mensual', pay_days: [30] },
       { household_id: id, user_id: 'demo-pareja', display_name: 'Pareja', pay_frequency: 'quincenal', pay_days: [15, 30] },
@@ -141,6 +162,24 @@ export class DemoRepo implements Repo {
     this.save(db)
   }
   async joinHousehold() { throw new Error('En modo demo no se puede unir a otro hogar') }
+  async addTransaction(tx: NewTx, basic: number | null) {
+    if (basic != null && (basic <= 0 || tx.kind !== 'ingreso')) throw new Error('Ingreso básico inválido')
+    await this.insert('transactions', { ...tx, scope: tx.kind === 'ingreso' ? 'personal' : tx.scope, is_basic_income: basic != null, created_by: 'demo-user' })
+    if (basic != null) {
+      const db = this.db(); const ex = (db.income_bases ?? []).find(b => b.user_id === tx.user_id && b.effective_from === tx.date)
+      if (ex) await this.update('income_bases', { id: ex.id }, { amount: basic })
+      else await this.insert('income_bases', { user_id: tx.user_id, amount: basic, effective_from: tx.date })
+    }
+  }
+  async setCycleStart(day: number) {
+    const db = this.db(); const h = db.households[0] as { cycle_history: { day: number; from: string }[] }
+    const t = new Date(); const pad = (n: number) => String(n).padStart(2, '0')
+    let y = t.getFullYear(), m = t.getMonth() + 1
+    if (t.getDate() > day) { m++; if (m > 12) { m = 1; y++ } }
+    const from = `${y}-${pad(m)}-${pad(day)}`
+    await this.update('households', { id: (h as unknown as { id: string }).id }, { cycle_start_day: day, cycle_history: [...h.cycle_history.filter(c => c.from < from), { day, from }] })
+  }
+  async rotateJoinCode() {}
   async insert(table: Table, row: Record<string, unknown>) {
     const db = this.db(); const id = uid()
     const hid = (db.households?.[0] as { id: string } | undefined)?.id

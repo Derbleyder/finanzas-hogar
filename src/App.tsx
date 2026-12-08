@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Repo, User } from './lib/repo'
 import type { Snapshot } from './lib/types'
-import { periodFor, todayStr } from './lib/finance'
+import { todayStr } from './lib/finance'
 import { AuthScreen, SetupScreen } from './ui/Auth'
 import { Home } from './ui/Home'
 import { Movements } from './ui/Movements'
@@ -17,7 +17,7 @@ export default function App({ repo }: { repo: Repo }) {
   const [tab, setTab] = useState<Tab>('inicio')
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
-  const [periodKey, setPeriodKey] = useState<string | null>(null)
+  const [anchor, setAnchor] = useState<string>(todayStr())
 
   const reload = useCallback(async () => {
     try {
@@ -33,9 +33,6 @@ export default function App({ repo }: { repo: Repo }) {
   if (!user) return <AuthScreen repo={repo} onDone={reload} />
   if (!snap) return <SetupScreen repo={repo} onDone={reload} />
 
-  const startDay = snap.household.cycle_start_day
-  const current = periodFor(todayStr(), startDay)
-  const key = periodKey ?? current.key
   const me = snap.members.find(m => m.user_id === user.id)
 
   return (
@@ -45,8 +42,8 @@ export default function App({ repo }: { repo: Repo }) {
         {repo.mode === 'demo' ? <span className="badge">Modo demo</span> : <span className="muted">Hola, {me?.display_name}</span>}
       </header>
       {error && <div className="err" onClick={() => setError('')}>{error}</div>}
-      {tab === 'inicio' && <Home snap={snap} periodKey={key} setPeriodKey={setPeriodKey} />}
-      {tab === 'movimientos' && <Movements snap={snap} repo={repo} periodKey={key} setPeriodKey={setPeriodKey} onChange={reload} />}
+      {tab === 'inicio' && <Home snap={snap} anchor={anchor} setAnchor={setAnchor} />}
+      {tab === 'movimientos' && <Movements snap={snap} repo={repo} userId={user.id} anchor={anchor} setAnchor={setAnchor} onChange={reload} />}
       {tab === 'inversiones' && <Investments snap={snap} repo={repo} userId={user.id} onChange={reload} />}
       {tab === 'ajustes' && <Settings snap={snap} repo={repo} user={user} onChange={reload} />}
       {tab !== 'ajustes' && tab !== 'inversiones' && <button className="fab" aria-label="Nuevo movimiento" onClick={() => setAdding(true)}>+</button>}
