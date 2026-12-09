@@ -11,7 +11,7 @@ export interface IncomeBase { id: string; user_id: string; amount: number; effec
 export interface Category { id: string; name: string; kind: Kind; default_scope: Scope; icon: string }
 export interface Transaction {
   id: string; kind: Kind; scope: Scope; category_id: string | null; amount: number; date: string
-  user_id: string; description: string | null; is_basic_income: boolean; created_by?: string
+  user_id: string; description: string | null; is_basic_income: boolean; created_by?: string; recurring_id?: string | null; created_at?: string
 }
 export interface Investment {
   id: string; owner_id: string; type: InvType; name: string; details: Record<string, string>
@@ -21,6 +21,11 @@ export interface Investment {
 export interface InvestmentExpense { id: string; investment_id: string; date: string; concept: string; amount: number; created_by?: string }
 export interface NewTx { kind: Kind; scope: Scope; category_id: string | null; amount: number; date: string; user_id: string; description: string | null }
 
+export interface RecurringItem {
+  id: string; kind: Kind; scope: Scope; category_id: string | null; amount: number; day_of_month: number
+  user_id: string; description: string; active: boolean; created_by?: string
+}
+
 export interface Snapshot {
   household: Household
   members: Member[]
@@ -29,4 +34,5 @@ export interface Snapshot {
   transactions: Transaction[]
   investments: Investment[]
   investmentExpenses: InvestmentExpense[]
+  recurringItems: RecurringItem[]
 }

@@ -79,6 +79,15 @@ export function Settings({ snap, repo, user, onChange }: { snap: Snapshot; repo:
       </div>
       {msg && <div className="ok">{msg}</div>}{err && <div className="err">{err}</div>}
       <div className="card">
+        <h2>🔔 Avisos</h2>
+        <p className="muted">Te avisamos cuando tu pareja registre algo (con la app abierta o en segundo plano).</p>
+        <button className="btn secondary block" style={{ marginTop: 0 }} onClick={async () => {
+          if (!('Notification' in window)) return setErr('Este navegador no permite notificaciones')
+          const r = await Notification.requestPermission()
+          if (r === 'granted') setMsg('Avisos activados'); else setErr('No se dieron permisos de notificación')
+        }}>Activar notificaciones</button>
+      </div>
+      <div className="card">
         <button className="btn secondary block" style={{ marginTop: 0 }} onClick={exportCsv}>⬇️ Descargar historial (CSV)</button>
         <button className="btn danger block" onClick={async () => { await repo.signOut(); onChange() }}>Cerrar sesión</button>
         <p className="muted center xs">{user.email}</p>

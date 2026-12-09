@@ -106,3 +106,11 @@ describe('revisión Codex: redondeo, ciclos e inversiones', () => {
     expect(s.members[0].investments).toBe(1_000_000 + 50_000 - 1_400_000)
   })
 })
+
+describe('revisión Codex 2: centavos', () => {
+  it('liquidación suma cero con centavos', () => {
+    const s = summarize(periodOf(2026, 11, 1), members, bases, [tx({ amount: 100.49, date: '2026-11-02' })], [], [])
+    expect(s.members[0].hogarDue + s.members[1].hogarDue).toBeCloseTo(100.49, 2)
+    expect(s.members[0].settlement + s.members[1].settlement).toBeCloseTo(0, 2)
+  })
+})

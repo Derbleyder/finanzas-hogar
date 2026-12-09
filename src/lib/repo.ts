@@ -1,7 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { NewTx, Snapshot } from './types'
+import type { NewTx, RecurringItem, Snapshot } from './types'
+import { recurringDateIn } from './finance'
 
-export type Table = 'transactions' | 'income_bases' | 'investments' | 'investment_expenses' | 'categories' | 'members' | 'households'
+export type Table = 'recurring_items' | 'transactions' | 'income_bases' | 'investments' | 'investment_expenses' | 'categories' | 'members' | 'households'
 export interface User { id: string; email: string }
 
 export interface Repo {
@@ -16,6 +17,7 @@ export interface Repo {
   addTransaction(tx: NewTx, basic: number | null): Promise<void>
   setCycleStart(day: number): Promise<void>
   rotateJoinCode(): Promise<void>
+  applyRecurring(start: string, end: string): Promise<number>
   insert(table: Table, row: Record<string, unknown>): Promise<string>
   update(table: Table, id: Record<string, unknown>, patch: Record<string, unknown>): Promise<void>
   remove(table: Table, id: string): Promise<void>
@@ -49,14 +51,14 @@ export class SupabaseRepo implements Repo {
     if (!me) return null
     const h = me.household_id
     const q = (t: string, order?: string) => { const r = this.sb.from(t).select('*').eq('household_id', h); return order ? r.order(order, { ascending: false }) : r }
-    const [hh, members, ib, cats, txs, invs, ie] = await Promise.all([
+    const [hh, members, ib, cats, txs, invs, ie, rec] = await Promise.all([
       this.sb.from('households').select('*').eq('id', h).single(),
-      q('members'), q('income_bases'), q('categories'), q('transactions', 'date'), q('investments', 'purchase_date'), q('investment_expenses', 'date'),
+      q('members'), q('income_bases'), q('categories'), q('transactions', 'date'), q('investments', 'purchase_date'), q('investment_expenses', 'date'), q('recurring_items'),
     ])
-    for (const r of [hh, members, ib, cats, txs, invs, ie]) if (r.error) throw new Error(r.error.message)
+    for (const r of [hh, members, ib, cats, txs, invs, ie, rec]) if (r.error) throw new Error(r.error.message)
     return {
       household: hh.data, members: members.data!, incomeBases: ib.data!, categories: cats.data!,
-      transactions: txs.data!, investments: invs.data!, investmentExpenses: ie.data!,
+      transactions: txs.data!, investments: invs.data!, investmentExpenses: ie.data!, recurringItems: rec.data!,
     }
   }
   async createHousehold(name: string, displayName: string) {
@@ -78,6 +80,11 @@ export class SupabaseRepo implements Repo {
   async setCycleStart(day: number) {
     const { error } = await this.sb.rpc('set_cycle_start', { p_day: day })
     if (error) throw new Error(traducir(error.message))
+  }
+  async applyRecurring(start: string, end: string) {
+    const { data, error } = await this.sb.rpc('apply_recurring', { p_start: start, p_end: end })
+    if (error) throw new Error(traducir(error.message))
+    return Number(data ?? 0)
   }
   async rotateJoinCode() {
     const { error } = await this.sb.rpc('rotate_join_code')
@@ -102,7 +109,7 @@ export class SupabaseRepo implements Repo {
   }
   subscribe(onChange: () => void) {
     const ch = this.sb.channel('cambios')
-    for (const t of ['transactions', 'investments', 'investment_expenses', 'income_bases', 'households', 'members']) {
+    for (const t of ['transactions', 'investments', 'investment_expenses', 'income_bases', 'households', 'members', 'recurring_items']) {
       ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => onChange())
     }
     ch.subscribe()
@@ -142,6 +149,7 @@ export class DemoRepo implements Repo {
     return {
       household: h as never, members: all('members'), incomeBases: all('income_bases'), categories: all('categories'),
       transactions: byDate('transactions', 'date'), investments: byDate('investments', 'purchase_date'), investmentExpenses: byDate('investment_expenses', 'date'),
+      recurringItems: all('recurring_items'),
     }
   }
   async createHousehold(name: string, displayName: string) {
@@ -180,6 +188,19 @@ export class DemoRepo implements Repo {
     await this.update('households', { id: (h as unknown as { id: string }).id }, { cycle_start_day: day, cycle_history: [...h.cycle_history.filter(c => c.from < from), { day, from }] })
   }
   async rotateJoinCode() {}
+  async applyRecurring(start: string, end: string) {
+    const db = this.db(); let n = 0
+    for (const r of (db.recurring_items ?? []) as unknown as RecurringItem[]) {
+      if (!r.active) continue
+      const date = recurringDateIn(r.day_of_month, start, end); if (!date) continue
+      if ((db.transactions ?? []).some(t => t.recurring_id === r.id && t.recurring_period === start)) continue
+      db.transactions = [...(db.transactions ?? []), { id: uid(), household_id: (db.households[0] as { id: string }).id, kind: r.kind, scope: r.scope, category_id: r.category_id,
+        amount: r.amount, date, user_id: r.user_id, description: r.description, is_basic_income: false, created_by: 'demo-user', recurring_id: r.id, recurring_period: start }]
+      n++
+    }
+    if (n) this.save(db)
+    return n
+  }
   async insert(table: Table, row: Record<string, unknown>) {
     const db = this.db(); const id = uid()
     const hid = (db.households?.[0] as { id: string } | undefined)?.id

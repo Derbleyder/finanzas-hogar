@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import type { Repo } from '../lib/repo'
 import type { Kind, Scope, Snapshot } from '../lib/types'
-import { basicIncomeAt, fmt, todayStr } from '../lib/finance'
+import { basicIncomeAt, fmt, periodAt, shares, todayStr } from '../lib/finance'
 import { matchCategory, parseDocument, parseMoney } from '../lib/ocrParse'
 
 export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapshot; repo: Repo; userId: string; onClose: () => void; onSaved: () => void }) {
@@ -17,6 +17,7 @@ export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapsho
   const [err, setErr] = useState(''); const [info, setInfo] = useState(''); const [busy, setBusy] = useState(false)
   const [ocr, setOcr] = useState<number | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const [sent, setSent] = useState<string | null>(null)
   const cats = snap.categories.filter(c => c.kind === kind)
 
   function pickCat(id: string) {
@@ -43,7 +44,7 @@ export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapsho
       setDesc(s.description)
       if (s.basicSalary) {
         setBasic(String(Math.round(s.basicSalary)))
-        const cur = basicIncomeAt(snap.incomeBases, who, s.date ?? date)
+        const cur = basicIncomeAt(snap.incomeBases, userId, s.date ?? date)
         setUpdBasic(Math.round(s.basicSalary) !== Math.round(cur))
       }
       setInfo(s.amount ? 'Leí el documento. Revisa los datos antes de guardar.' : 'No encontré el valor. Escríbelo a mano.')
@@ -64,9 +65,31 @@ export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapsho
         kind, scope: kind === 'ingreso' ? 'personal' : scope, category_id: catId || null, amount: n, date,
         user_id: who, description: desc.trim().slice(0, 200) || null,
       }, b)
-      onSaved(); onClose()
+      onSaved()
+      if (kind === 'gasto' && scope === 'hogar' && snap.members.length === 2) {
+        const p = periodAt(snap.household.cycle_history ?? [], date)
+        const sh = shares(snap.members, snap.incomeBases, p)
+        const other = snap.members.find(m => m.user_id !== userId)!
+        const payer = snap.members.find(m => m.user_id === who)?.display_name ?? ''
+        const c = snap.categories.find(x => x.id === catId)
+        const part = Math.round(n * sh[other.user_id])
+        setSent(`🏡 ${payer} pagó ${c?.name ?? desc ?? 'un gasto del hogar'}${desc && c && desc !== c.name ? ` (${desc})` : ''}: ${fmt(n)} el ${date}.\nTu parte (${Math.round(sh[other.user_id] * 100)}%): ${fmt(part)}.\n${location.origin}${location.pathname}`)
+      } else onClose()
     } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
   }
+
+  if (sent) return (
+    <div className="sheet-bg" onClick={onClose}>
+      <div className="sheet center" onClick={e => e.stopPropagation()}>
+        <div style={{ fontSize: 44 }}>✅</div>
+        <h3>Gasto del hogar guardado</h3>
+        <p className="muted">Tu pareja ya lo ve en su app. ¿Le avisas por WhatsApp?</p>
+        <pre className="card" style={{ whiteSpace: 'pre-wrap', textAlign: 'left', fontFamily: 'inherit', fontSize: 14 }}>{sent}</pre>
+        <a className="btn block" style={{ display: 'block', textDecoration: 'none', background: '#25d366' }} href={`https://wa.me/?text=${encodeURIComponent(sent)}`} target="_blank" rel="noopener noreferrer" onClick={() => setTimeout(onClose, 300)}>💬 Avisar por WhatsApp</a>
+        <button className="btn secondary block" onClick={onClose}>Listo</button>
+      </div>
+    </div>
+  )
 
   return (
     <div className="sheet-bg" onClick={onClose}>

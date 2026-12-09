@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Repo, User } from './lib/repo'
 import type { Snapshot } from './lib/types'
-import { todayStr } from './lib/finance'
+import { periodAt, todayStr } from './lib/finance'
 import { AuthScreen, SetupScreen } from './ui/Auth'
 import { Home } from './ui/Home'
 import { Movements } from './ui/Movements'
 import { Investments } from './ui/Investments'
 import { Settings } from './ui/Settings'
 import { TxForm } from './ui/TxForm'
+import { NoticeBanner, useNotices } from './ui/Notices'
 
 type Tab = 'inicio' | 'movimientos' | 'inversiones' | 'ajustes'
 
@@ -19,10 +20,20 @@ export default function App({ repo }: { repo: Repo }) {
   const [error, setError] = useState('')
   const [anchor, setAnchor] = useState<string>(todayStr())
 
+  const applied = useRef('')
   const reload = useCallback(async () => {
     try {
       const u = await repo.currentUser(); setUser(u)
-      setSnap(u ? await repo.load() : null)
+      let s = u ? await repo.load() : null
+      // Carga los fijos del periodo actual (una vez por periodo y sesión; el servidor evita duplicados)
+      if (s) {
+        const p = periodAt(s.household.cycle_history ?? [], todayStr())
+        if (applied.current !== p.start) {
+          applied.current = p.start
+          try { if (await repo.applyRecurring(p.start, p.end) > 0) s = await repo.load() } catch { /* sin conexión: se intenta luego */ }
+        }
+      }
+      setSnap(s)
     } catch (e) { setError((e as Error).message) }
   }, [repo])
 
@@ -33,6 +44,14 @@ export default function App({ repo }: { repo: Repo }) {
   if (!user) return <AuthScreen repo={repo} onDone={reload} />
   if (!snap) return <SetupScreen repo={repo} onDone={reload} />
 
+  return <Main repo={repo} user={user} snap={snap} reload={reload} error={error} setError={setError} tab={tab} setTab={setTab} adding={adding} setAdding={setAdding} anchor={anchor} setAnchor={setAnchor} />
+}
+
+function Main({ repo, user, snap, reload, error, setError, tab, setTab, adding, setAdding, anchor, setAnchor }: {
+  repo: Repo; user: User; snap: Snapshot; reload: () => void; error: string; setError: (s: string) => void; tab: Tab; setTab: (t: Tab) => void
+  adding: boolean; setAdding: (b: boolean) => void; anchor: string; setAnchor: (s: string) => void
+}) {
+  const notices = useNotices(snap, user.id)
   const me = snap.members.find(m => m.user_id === user.id)
 
   return (
@@ -42,6 +61,7 @@ export default function App({ repo }: { repo: Repo }) {
         {repo.mode === 'demo' ? <span className="badge">Modo demo</span> : <span className="muted">Hola, {me?.display_name}</span>}
       </header>
       {error && <div className="err" onClick={() => setError('')}>{error}</div>}
+      <NoticeBanner snap={snap} items={notices.items} markSeen={notices.markSeen} />
       {tab === 'inicio' && <Home snap={snap} anchor={anchor} setAnchor={setAnchor} />}
       {tab === 'movimientos' && <Movements snap={snap} repo={repo} userId={user.id} anchor={anchor} setAnchor={setAnchor} onChange={reload} />}
       {tab === 'inversiones' && <Investments snap={snap} repo={repo} userId={user.id} onChange={reload} />}

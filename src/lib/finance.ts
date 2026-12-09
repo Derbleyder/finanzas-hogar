@@ -108,7 +108,8 @@ export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs
   const hogarTotal = hogar.reduce((a, x) => a + Number(x.amount), 0)
   const owner = new Map(investments.map(i => [i.id, i.owner_id]))
   // Partes enteras que suman exactamente el total (el residuo va al de mayor porcentaje)
-  const totalInt = Math.round(hogarTotal)
+  // Todo en centavos para que pagos y partes cuadren exactamente
+  const totalInt = Math.round(hogarTotal * 100)
   const dues: Record<string, number> = {}
   let assigned = 0
   members.forEach(m => { dues[m.user_id] = Math.floor(totalInt * sh[m.user_id]); assigned += dues[m.user_id] })
@@ -123,17 +124,17 @@ export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs
     const investmentsSpent = invExp.filter(e => inPeriod(e.date, p) && owner.get(e.investment_id) === m.user_id).reduce((a, e) => a + Number(e.amount), 0)
       + investments.filter(i => i.owner_id === m.user_id && inPeriod(i.purchase_date, p)).reduce((a, i) => a + Number(i.purchase_cost), 0)
       - investments.filter(i => i.owner_id === m.user_id && i.status === 'vendida' && i.sale_date && inPeriod(i.sale_date, p)).reduce((a, i) => a + Number(i.sale_price ?? 0) - Number(i.sale_costs), 0)
-    const hogarDue = dues[m.user_id]
+    const hogarDue = dues[m.user_id] / 100
     return {
       user_id: m.user_id, name: m.display_name, share: sh[m.user_id], income, personal, hogarPaid, hogarDue,
-      investments: investmentsSpent, balance: income - personal - hogarDue - investmentsSpent, settlement: hogarPaid - hogarDue,
+      investments: investmentsSpent, balance: income - personal - hogarDue - investmentsSpent, settlement: Math.round((hogarPaid - hogarDue) * 100) / 100,
     }
   })
   let transfer: PeriodSummary['transfer'] = null
   if (ms.length === 2) {
     const [a, b] = ms
-    const st = Math.round(a.settlement)
-    if (st !== 0) transfer = st > 0 ? { from: b.user_id, to: a.user_id, amount: st } : { from: a.user_id, to: b.user_id, amount: -st }
+    const st = a.settlement
+    if (Math.abs(st) >= 0.01) transfer = st > 0 ? { from: b.user_id, to: a.user_id, amount: st } : { from: a.user_id, to: b.user_id, amount: -st }
   }
   const cats = new Map<string | null, number>()
   for (const x of t) if (x.kind === 'gasto') cats.set(x.category_id, (cats.get(x.category_id) ?? 0) + Number(x.amount))
@@ -142,6 +143,18 @@ export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs
     totalIncome: ms.reduce((a, m) => a + m.income, 0), totalBalance: ms.reduce((a, m) => a + m.balance, 0),
     byCategory: [...cats].map(([category_id, total]) => ({ category_id, total })).sort((a, b) => b.total - a.total),
   }
+}
+
+// ---------- Fijos ----------
+/** Fecha en que cae un fijo (día del mes) dentro del periodo, o null. Día 31 en febrero → 28/29. */
+export function recurringDateIn(day: number, start: string, end: string): string | null {
+  const y = +start.slice(0, 4), m = +start.slice(5, 7)
+  for (const delta of [0, 1]) {
+    const [yy, mm] = addMonths(y, m, delta)
+    const d = ymd(yy, mm, day)
+    if (d >= start && d <= end) return d
+  }
+  return null
 }
 
 // ---------- Fechas de pago ----------

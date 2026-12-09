@@ -1,14 +1,14 @@
 -- Finanzas Hogar: esquema, seguridad (RLS) y funciones.
 -- Ejecutar una sola vez en el SQL Editor de Supabase.
 
-create extension if not exists pgcrypto;
+-- (sin dependencias de extensiones)
 
 -- ===================== TABLAS =====================
 create table if not exists public.households (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(name) between 1 and 80),
   -- Código de invitación: 64 bits, vence y se puede renovar
-  join_code text not null unique default upper(encode(gen_random_bytes(8), 'hex')),
+  join_code text not null unique default upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 16)),
   join_code_expires_at timestamptz not null default now() + interval '7 days',
   cycle_start_day smallint not null default 1 check (cycle_start_day in (1,5,10,15,20,25)),
   -- Historial de cambios del día de inicio: [{"day":1,"from":"2000-01-01"}, ...]
@@ -182,7 +182,7 @@ begin
     (h,'Internet','gasto','hogar','📶'),(h,'Arriendo','gasto','hogar','🏠'),(h,'Administración','gasto','hogar','🏢'),
     (h,'Mercado','gasto','hogar','🛒'),(h,'Mascotas','gasto','hogar','🐾'),(h,'Transporte','gasto','personal','🚌'),
     (h,'Salud','gasto','personal','🩺'),(h,'Ropa','gasto','personal','👕'),(h,'Celular','gasto','personal','📱'),
-    (h,'Ocio','gasto','personal','🎉'),(h,'Otros','gasto','personal','•'),
+    (h,'Ocio','gasto','personal','🎉'),(h,'Ahorro','gasto','personal','🐷'),(h,'Seguridad social','gasto','personal','🏥'),(h,'Otros','gasto','personal','•'),
     (h,'Salario','ingreso','personal','💼'),(h,'Prima / bono','ingreso','personal','🎁'),
     (h,'Venta inversión','ingreso','personal','📈'),(h,'Otros ingresos','ingreso','personal','➕');
   return h;
@@ -196,6 +196,9 @@ declare h uuid;
 begin
   if auth.uid() is null then raise exception 'No autenticado'; end if;
   if exists(select 1 from public.members where user_id = auth.uid()) then raise exception 'Ya perteneces a un hogar'; end if;
+  if p_display_name is null or char_length(trim(p_display_name)) not between 1 and 40 then raise exception 'Nombre inválido'; end if;
+  -- Serializa los intentos de un mismo usuario
+  perform pg_advisory_xact_lock(hashtext('join:' || auth.uid()::text));
   if (select count(*) from public.join_attempts where user_id = auth.uid() and at > now() - interval '1 hour') >= 5 then
     raise exception 'Demasiados intentos. Espera una hora.';
   end if;
@@ -206,15 +209,19 @@ begin
   if h is null or (select count(*) from public.members where household_id = h) >= 2 then
     return null;
   end if;
-  insert into public.members(household_id, user_id, display_name) values (h, auth.uid(), p_display_name);
+  begin
+    insert into public.members(household_id, user_id, display_name) values (h, auth.uid(), trim(p_display_name));
+  exception when others then
+    return null; -- el intento queda registrado
+  end;
   -- Un código sirve una sola vez
-  update public.households set join_code = upper(encode(gen_random_bytes(8), 'hex')), join_code_expires_at = now() where id = h;
+  update public.households set join_code = upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 16)), join_code_expires_at = now() where id = h;
   return h;
 end $$;
 
 create or replace function public.rotate_join_code() returns text
 language plpgsql security definer set search_path = public as $$
-declare h uuid := public.current_household(); c text := upper(encode(gen_random_bytes(8), 'hex'));
+declare h uuid := public.current_household(); c text := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 16));
 begin
   if h is null then raise exception 'No autenticado'; end if;
   update public.households set join_code = c, join_code_expires_at = now() + interval '7 days' where id = h;

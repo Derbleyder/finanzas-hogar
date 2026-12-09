@@ -53,7 +53,7 @@ export function Investments({ snap, repo, userId, onChange }: { snap: Snapshot; 
             {i.status === 'vendida' && s.profit != null && (
               <div className="row"><span>Venta {fmt(i.sale_price!)}</span><strong className={s.profit >= 0 ? 'pos' : 'neg'}>{s.profit >= 0 ? 'Ganancia' : 'Pérdida'} {fmt(Math.abs(s.profit))} ({pct(s.roi ?? 0)}){s.monthlyRoi != null ? ` · ${pct(s.monthlyRoi)}/mes` : ''}</strong></div>
             )}
-            {open === i.id && <InvDetail inv={i} snap={snap} repo={repo} onChange={onChange} />}
+            {open === i.id && <InvDetail inv={i} snap={snap} repo={repo} userId={userId} onChange={onChange} />}
           </div>
         )
       })}
@@ -62,7 +62,8 @@ export function Investments({ snap, repo, userId, onChange }: { snap: Snapshot; 
   )
 }
 
-function InvDetail({ inv, snap, repo, onChange }: { inv: Investment; snap: Snapshot; repo: Repo; onChange: () => void }) {
+function InvDetail({ inv, snap, repo, userId, onChange }: { inv: Investment; snap: Snapshot; repo: Repo; userId: string; onChange: () => void }) {
+  const canManage = repo.mode === 'demo' || inv.owner_id === userId || inv.created_by === userId
   const exps = snap.investmentExpenses.filter(e => e.investment_id === inv.id)
   const [concept, setConcept] = useState(''); const [amt, setAmt] = useState(''); const [date, setDate] = useState(todayStr())
   const [selling, setSelling] = useState(false); const [price, setPrice] = useState(''); const [costs, setCosts] = useState(''); const [sdate, setSdate] = useState(todayStr())
@@ -77,18 +78,18 @@ function InvDetail({ inv, snap, repo, onChange }: { inv: Investment; snap: Snaps
     const p = parseMoney(price); if (!p) return setErr('Escribe el precio de venta')
     try { await repo.update('investments', { id: inv.id }, { status: 'vendida', sale_price: p, sale_costs: parseMoney(costs) ?? 0, sale_date: sdate }); onChange() } catch (e) { setErr((e as Error).message) }
   }
-  async function del() { if (window.confirm(`¿Eliminar "${inv.name}" y todos sus gastos?`)) { await repo.remove('investments', inv.id); onChange() } }
+  async function del() { if (!window.confirm(`¿Eliminar "${inv.name}" y todos sus gastos?`)) return; setErr(''); try { await repo.remove('investments', inv.id); onChange() } catch (e) { setErr((e as Error).message) } }
   return (
     <div style={{ marginTop: 8 }}>
       <div className="muted xs">Compra: {inv.purchase_date} · {fmt(inv.purchase_cost)}{Object.entries(inv.details ?? {}).filter(([, v]) => v).map(([k, v]) => ` · ${k}: ${v}`).join('')}</div>
       {inv.notes && <p className="muted xs">{inv.notes}</p>}
       <h2 style={{ marginTop: 12 }}>Gastos ({exps.length})</h2>
-      {exps.map(e => <div className="row" key={e.id}><span>{e.concept}<div className="muted xs">{e.date}</div></span><span><strong>{fmt(e.amount)}</strong> <button className="linkbtn xs" onClick={async () => { await repo.remove('investment_expenses', e.id); onChange() }}>quitar</button></span></div>)}
+      {exps.map(e => <div className="row" key={e.id}><span>{e.concept}<div className="muted xs">{e.date}</div></span><span><strong>{fmt(e.amount)}</strong> {(canManage || e.created_by === userId) && <button className="linkbtn xs" onClick={async () => { setErr(''); try { await repo.remove('investment_expenses', e.id); onChange() } catch (er) { setErr((er as Error).message) } }}>quitar</button>}</span></div>)}
       <form onSubmit={addExp}>
         <div className="grid2"><input placeholder="Concepto (ej: vacuna, SOAT)" maxLength={120} value={concept} onChange={e => setConcept(e.target.value)} /><input placeholder="Valor" inputMode="decimal" value={amt} onChange={e => setAmt(e.target.value)} /></div>
         <div className="grid2" style={{ marginTop: 8 }}><input type="date" value={date} onChange={e => setDate(e.target.value)} /><button className="btn secondary">Agregar gasto</button></div>
       </form>
-      {inv.status === 'activa' && (!selling
+      {inv.status === 'activa' && canManage && (!selling
         ? <button className="btn block" onClick={() => setSelling(true)}>💰 Registrar venta</button>
         : <form onSubmit={sell}>
           <label className="f">Precio de venta</label><input inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} />
@@ -96,7 +97,7 @@ function InvDetail({ inv, snap, repo, onChange }: { inv: Investment; snap: Snaps
           <label className="f">Fecha de venta</label><input type="date" value={sdate} onChange={e => setSdate(e.target.value)} />
           <button className="btn block">Confirmar venta</button>
         </form>)}
-      <button className="btn danger block" onClick={del}>Eliminar inversión</button>
+      {canManage && <button className="btn danger block" onClick={del}>Eliminar inversión</button>}
       {err && <div className="err">{err}</div>}
     </div>
   )
