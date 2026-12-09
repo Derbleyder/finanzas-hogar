@@ -41,9 +41,15 @@ export function Investments({ snap, repo, userId, onChange }: { snap: Snapshot; 
         return (
           <div className="card" key={i.id}>
             <div className="row" style={{ cursor: 'pointer' }} onClick={() => setOpen(open === i.id ? null : i.id)}>
-              <div><strong>{TYPES[i.type].icon} {i.name}</strong><div className="muted xs">{TYPES[i.type].label} · de {name(i.owner_id)} · {s.days} días</div></div>
-              <div className="center"><strong>{fmt(s.totalCost)}</strong><div className="muted xs">costo total</div></div>
+              <div><strong>{TYPES[i.type].icon} {i.name}</strong><div className="muted xs">{TYPES[i.type].label} · de {name(i.owner_id)} · {s.days} días{i.status === 'activa' ? ' en inventario' : ''}</div></div>
+              <div className="muted xs">{open === i.id ? '▴' : '▾'}</div>
             </div>
+            <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr 1fr', marginTop: 8 }}>
+              <div className="tile sun"><div className="lbl">Compra</div><div className="val" style={{ fontSize: 15 }}>{fmt(i.purchase_cost)}</div></div>
+              <div className="tile coral"><div className="lbl">Gastos adic. ({snap.investmentExpenses.filter(e => e.investment_id === i.id).length})</div><div className="val" style={{ fontSize: 15 }}>{fmt(s.expenses)}</div></div>
+              <div className="tile teal"><div className="lbl">Costo total</div><div className="val" style={{ fontSize: 15 }}>{fmt(s.totalCost)}</div></div>
+            </div>
+            {open !== i.id && <div className="muted xs center" style={{ marginTop: 6 }}>Toca para ver gastos ▾</div>}
             {i.status === 'vendida' && s.profit != null && (
               <div className="row"><span>Venta {fmt(i.sale_price!)}</span><strong className={s.profit >= 0 ? 'pos' : 'neg'}>{s.profit >= 0 ? 'Ganancia' : 'Pérdida'} {fmt(Math.abs(s.profit))} ({pct(s.roi ?? 0)}){s.monthlyRoi != null ? ` · ${pct(s.monthlyRoi)}/mes` : ''}</strong></div>
             )}
