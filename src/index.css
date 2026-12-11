@@ -26,7 +26,7 @@ header.top h1 { font-size: 20px; margin: 0; }
 .bar { height: 10px; border-radius: 99px; background: var(--coral-soft); overflow: hidden; display: flex; }
 .bar > span { background: var(--teal); }
 label.f { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
-input, select, textarea { width: 100%; padding: 11px 12px; border-radius: 12px; border: 1px solid #e2d6c8; background: #fff; }
+input, select, textarea { width: 100%; min-width: 0; padding: 11px 12px; border-radius: 12px; border: 1px solid #e2d6c8; background: #fff; }
 input:focus, select:focus { outline: 2px solid var(--teal); border-color: transparent; }
 .btn { border: 0; border-radius: 12px; padding: 12px 16px; background: var(--teal); color: #fff; font-weight: 600; cursor: pointer; }
 .btn.secondary { background: var(--teal-soft); color: var(--teal); }
@@ -60,3 +60,10 @@ nav.tabs button.on { color: var(--teal); font-weight: 600; }
 .linkbtn { background: none; border: 0; color: var(--teal); text-decoration: underline; cursor: pointer; padding: 0; }
 .hero { text-align: center; padding: 30px 0 10px; } .hero .logo { font-size: 54px; }
 .xs { font-size: 11px; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.tbl { width: 100%; border-collapse: collapse; margin-top: 4px; } .tbl th, .tbl td { text-align: right; padding: 3px 4px; border-top: 1px solid var(--line); } .tbl th:first-child, .tbl td:first-child { text-align: left; }
+.alert { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; font-size: 14px; margin-bottom: 8px; }
+.alert.over { background: var(--coral-soft); color: #8a2c1a; } .alert.near { background: var(--sun-soft); color: #7a4410; } .alert.task { background: var(--teal-soft); color: #1d5f57; }
+.stat4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0 4px; }
+.stat4 > div { background: #faf4ec; border-radius: 10px; padding: 6px; text-align: center; } .stat4 .v { font-weight: 700; font-size: 16px; } .stat4 .l { font-size: 10px; color: var(--muted); }

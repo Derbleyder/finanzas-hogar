@@ -62,7 +62,7 @@ function Main({ repo, user, snap, reload, error, setError, tab, setTab, adding, 
       </header>
       {error && <div className="err" onClick={() => setError('')}>{error}</div>}
       <NoticeBanner snap={snap} items={notices.items} markSeen={notices.markSeen} />
-      {tab === 'inicio' && <Home snap={snap} anchor={anchor} setAnchor={setAnchor} />}
+      {tab === 'inicio' && <Home snap={snap} anchor={anchor} setAnchor={setAnchor} go={t => setTab(t as Tab)} />}
       {tab === 'movimientos' && <Movements snap={snap} repo={repo} userId={user.id} anchor={anchor} setAnchor={setAnchor} onChange={reload} />}
       {tab === 'inversiones' && <Investments snap={snap} repo={repo} userId={user.id} onChange={reload} />}
       {tab === 'ajustes' && <Settings snap={snap} repo={repo} user={user} onChange={reload} />}

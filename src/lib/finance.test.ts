@@ -162,3 +162,35 @@ describe('animales', () => {
     expect(unitCosts(inv, us, [], []).u0.cost).toBe(1_000_000)
   })
 })
+
+import { budgetLevel, budgetRows, trend, upcoming, weightStats } from './finance'
+describe('mejoras', () => {
+  it('presupuestos: excedido, cerca y sin presupuesto', () => {
+    const cats = [
+      { id: 'm', name: 'Mercado', kind: 'gasto', default_scope: 'hogar', icon: '🛒', monthly_budget: 1_000_000 },
+      { id: 'r', name: 'Restaurantes', kind: 'gasto', default_scope: 'personal', icon: '🍽', monthly_budget: 200_000 },
+      { id: 'l', name: 'Luz', kind: 'gasto', default_scope: 'hogar', icon: '💡', monthly_budget: null },
+      { id: 's', name: 'Salario', kind: 'ingreso', default_scope: 'personal', icon: '💼', monthly_budget: 5 },
+    ] as const
+    const rows = budgetRows([{ category_id: 'm', total: 850_000 }, { category_id: 'r', total: 260_000 }, { category_id: 'l', total: 90_000 }], [...cats])
+    expect(rows.map(r => [r.cat.id, budgetLevel(r.ratio)])).toEqual([['r', 'over'], ['m', 'near'], ['l', 'none']])
+    expect(budgetLevel(0.5)).toBe('ok')
+  })
+  it('tendencia de 6 periodos', () => {
+    const t = trend([{ day: 1, from: '2000-01-01' }], periodFor('2026-12-10', 1), [
+      tx({ kind: 'ingreso', amount: 100, date: '2026-12-01' }), tx({ amount: 40, date: '2026-12-05' }), tx({ amount: 10, date: '2026-07-05' }), tx({ amount: 99, date: '2026-06-30' })])
+    expect(t.map(x => x.label)).toEqual(['jul', 'ago', 'sep', 'oct', 'nov', 'dic'])
+    expect(t[5]).toMatchObject({ income: 100, expense: 40 }); expect(t[0].expense).toBe(10)
+  })
+  it('pesajes y ganancia diaria', () => {
+    const w = weightStats('v', [{ id: '1', unit_id: 'v', date: '2026-10-01', kg: 300 }, { id: '3', unit_id: 'v', date: '2026-12-01', kg: 345 }, { id: '2', unit_id: 'v', date: '2026-11-01', kg: 320 }, { id: '4', unit_id: 'x', date: '2026-11-01', kg: 1 }])!
+    expect(w.last).toBe(345); expect(w.gained).toBe(45)
+    expect(w.adgTotal).toBeCloseTo(45 / 61); expect(w.adgRecent).toBeCloseTo(25 / 30)
+    expect(weightStats('nada', [])).toBeNull()
+  })
+  it('próximas aplicaciones', () => {
+    const e = (id: string, next_due: string | null, next_done = false) => ({ id, investment_id: 'g', date: '2026-01-01', concept: id, amount: 0, next_due, next_done })
+    const u = upcoming([e('a', '2026-12-20'), e('b', '2026-12-01'), e('c', '2027-06-01'), e('d', '2026-12-12', true), e('f', null)], '2026-12-11', 45)
+    expect(u.map(x => [x.e.id, x.days])).toEqual([['b', -10], ['a', 9]])
+  })
+})

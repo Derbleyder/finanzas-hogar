@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { NewCria, NewTx, RecurringItem, Snapshot } from './types'
 import { recurringDateIn } from './finance'
 
-export type Table = 'investment_units' | 'recurring_items' | 'transactions' | 'income_bases' | 'investments' | 'investment_expenses' | 'categories' | 'members' | 'households'
+export type Table = 'unit_weights' | 'investment_units' | 'recurring_items' | 'transactions' | 'income_bases' | 'investments' | 'investment_expenses' | 'categories' | 'members' | 'households'
 export interface User { id: string; email: string }
 
 export interface Repo {
@@ -18,7 +18,8 @@ export interface Repo {
   setCycleStart(day: number): Promise<void>
   rotateJoinCode(): Promise<void>
   applyRecurring(start: string, end: string): Promise<number>
-  addInvestmentExpense(investmentId: string, date: string, concept: string, amount: number, unitIds: string[]): Promise<void>
+  addInvestmentExpense(investmentId: string, date: string, concept: string, amount: number, unitIds: string[], next?: string | null): Promise<void>
+  markNextDone(expenseId: string, done: boolean): Promise<void>
   addCria(c: NewCria): Promise<string>
   insert(table: Table, row: Record<string, unknown>): Promise<string>
   update(table: Table, id: Record<string, unknown>, patch: Record<string, unknown>): Promise<void>
@@ -53,14 +54,17 @@ export class SupabaseRepo implements Repo {
     if (!me) return null
     const h = me.household_id
     const q = (t: string, order?: string) => { const r = this.sb.from(t).select('*').eq('household_id', h); return order ? r.order(order, { ascending: false }) : r }
-    const [hh, members, ib, cats, txs, invs, ie, rec, units, eu] = await Promise.all([
+    // Tablas de mejoras: si aún no se corrió su script en Supabase, la app sigue funcionando sin ellas
+    const optional = async (t: string) => { const r = await q(t); return r.error ? [] : r.data! }
+    const [hh, members, ib, cats, txs, invs, ie, rec, units, eu, uw] = await Promise.all([
       this.sb.from('households').select('*').eq('id', h).single(),
-      q('members'), q('income_bases'), q('categories'), q('transactions', 'date'), q('investments', 'purchase_date'), q('investment_expenses', 'date'), q('recurring_items'), q('investment_units'), q('investment_expense_units'),
+      q('members'), q('income_bases'), q('categories'), q('transactions', 'date'), q('investments', 'purchase_date'), q('investment_expenses', 'date'), q('recurring_items'),
+      optional('investment_units'), optional('investment_expense_units'), optional('unit_weights'),
     ])
-    for (const r of [hh, members, ib, cats, txs, invs, ie, rec, units, eu]) if (r.error) throw new Error(r.error.message)
+    for (const r of [hh, members, ib, cats, txs, invs, ie, rec]) if (r.error) throw new Error(r.error.message)
     return {
       household: hh.data, members: members.data!, incomeBases: ib.data!, categories: cats.data!,
-      transactions: txs.data!, investments: invs.data!, investmentExpenses: ie.data!, recurringItems: rec.data!, investmentUnits: units.data!, expenseUnits: eu.data!,
+      transactions: txs.data!, investments: invs.data!, investmentExpenses: ie.data!, recurringItems: rec.data!, investmentUnits: units, expenseUnits: eu, unitWeights: uw,
     }
   }
   async createHousehold(name: string, displayName: string) {
@@ -88,8 +92,12 @@ export class SupabaseRepo implements Repo {
     if (error) throw new Error(traducir(error.message))
     return Number(data ?? 0)
   }
-  async addInvestmentExpense(investmentId: string, date: string, concept: string, amount: number, unitIds: string[]) {
-    const { error } = await this.sb.rpc('add_investment_expense', { p_investment: investmentId, p_date: date, p_concept: concept, p_amount: amount, p_units: unitIds })
+  async addInvestmentExpense(investmentId: string, date: string, concept: string, amount: number, unitIds: string[], next: string | null = null) {
+    const { error } = await this.sb.rpc('add_investment_expense', { p_investment: investmentId, p_date: date, p_concept: concept, p_amount: amount, p_units: unitIds, ...(next ? { p_next: next } : {}) })
+    if (error) throw new Error(traducir(error.message))
+  }
+  async markNextDone(expenseId: string, done: boolean) {
+    const { error } = await this.sb.rpc('mark_next_done', { p_expense: expenseId, p_done: done })
     if (error) throw new Error(traducir(error.message))
   }
   async addCria(c: NewCria) {
@@ -120,7 +128,7 @@ export class SupabaseRepo implements Repo {
   }
   subscribe(onChange: () => void) {
     const ch = this.sb.channel('cambios')
-    for (const t of ['transactions', 'investments', 'investment_expenses', 'income_bases', 'households', 'members', 'recurring_items', 'investment_units', 'investment_expense_units']) {
+    for (const t of ['transactions', 'investments', 'investment_expenses', 'income_bases', 'households', 'members', 'recurring_items', 'investment_units', 'investment_expense_units', 'unit_weights', 'categories']) {
       ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => onChange())
     }
     ch.subscribe()
@@ -160,7 +168,7 @@ export class DemoRepo implements Repo {
     return {
       household: h as never, members: all('members'), incomeBases: all('income_bases'), categories: all('categories'),
       transactions: byDate('transactions', 'date'), investments: byDate('investments', 'purchase_date'), investmentExpenses: byDate('investment_expenses', 'date'),
-      recurringItems: all('recurring_items'), investmentUnits: all('investment_units'), expenseUnits: all('investment_expense_units'),
+      recurringItems: all('recurring_items'), investmentUnits: all('investment_units'), expenseUnits: all('investment_expense_units'), unitWeights: all('unit_weights'),
     }
   }
   async createHousehold(name: string, displayName: string) {
@@ -199,11 +207,13 @@ export class DemoRepo implements Repo {
     await this.update('households', { id: (h as unknown as { id: string }).id }, { cycle_start_day: day, cycle_history: [...h.cycle_history.filter(c => c.from < from), { day, from }] })
   }
   async rotateJoinCode() {}
-  async addInvestmentExpense(investmentId: string, date: string, concept: string, amount: number, unitIds: string[]) {
+  async addInvestmentExpense(investmentId: string, date: string, concept: string, amount: number, unitIds: string[], next: string | null = null) {
     if (amount < 0) throw new Error('Valor inválido')
-    const id = await this.insert('investment_expenses', { investment_id: investmentId, date, concept, amount, created_by: 'demo-user' })
+    if (next && next <= date) throw new Error('La próxima fecha debe ser posterior')
+    const id = await this.insert('investment_expenses', { investment_id: investmentId, date, concept, amount, created_by: 'demo-user', next_due: next, next_done: false })
     const db = this.db(); db.investment_expense_units = [...(db.investment_expense_units ?? []), ...unitIds.map(u => ({ expense_id: id, unit_id: u }))]; this.save(db)
   }
+  async markNextDone(expenseId: string, done: boolean) { await this.update('investment_expenses', { id: expenseId }, { next_done: done }) }
   async addCria(c: NewCria) {
     let m = c.motherUnit
     if (!m) {
@@ -250,7 +260,7 @@ export class DemoRepo implements Repo {
       db.investment_expense_units = (db.investment_expense_units ?? []).filter(r => !units.has(r.unit_id))
     }
     if (table === 'investment_expenses') db.investment_expense_units = (db.investment_expense_units ?? []).filter(r => r.expense_id !== id)
-    if (table === 'investment_units') db.investment_expense_units = (db.investment_expense_units ?? []).filter(r => r.unit_id !== id)
+    if (table === 'investment_units') { db.investment_expense_units = (db.investment_expense_units ?? []).filter(r => r.unit_id !== id); db.unit_weights = (db.unit_weights ?? []).filter(r => r.unit_id !== id) }
     this.save(db)
   }
   subscribe(onChange: () => void) { this.listeners.add(onChange); return () => { this.listeners.delete(onChange) } }

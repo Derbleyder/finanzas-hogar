@@ -47,6 +47,7 @@ export function Settings({ snap, repo, user, onChange }: { snap: Snapshot; repo:
         }, 'Ingreso básico actualizado')}>Guardar ingreso básico</button>
         {history.map(h => <div className="row" key={h.id}><span className="muted">Desde {h.effective_from}</span><strong>{fmt(h.amount)}</strong></div>)}
       </div>
+      <Budgets snap={snap} repo={repo} onChange={onChange} />
       <div className="card">
         <h2>Mis pagos</h2>
         <div className="seg"><button className={freq === 'mensual' ? 'on' : ''} onClick={() => { setFreq('mensual'); setDays(days.slice(-1)) }}>Mensual</button><button className={freq === 'quincenal' ? 'on' : ''} onClick={() => setFreq('quincenal')}>Quincenal</button></div>
@@ -93,5 +94,33 @@ export function Settings({ snap, repo, user, onChange }: { snap: Snapshot; repo:
         <p className="muted center xs">{user.email}</p>
       </div>
     </>
+  )
+}
+
+/** Presupuesto mensual por categoría (para los dos). Vacío = sin presupuesto. */
+function Budgets({ snap, repo, onChange }: { snap: Snapshot; repo: Repo; onChange: () => void }) {
+  const cats = snap.categories.filter(c => c.kind === 'gasto')
+  const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(cats.map(c => [c.id, c.monthly_budget ? String(c.monthly_budget) : ''])))
+  const [msg, setMsg] = useState(''); const [err, setErr] = useState('')
+  async function save() {
+    setMsg(''); setErr('')
+    try {
+      for (const c of cats) {
+        const raw = (vals[c.id] ?? '').trim(); const n = raw ? parseMoney(raw) : null
+        if (raw && n == null) throw new Error(`Valor inválido en ${c.name}`)
+        const cur = c.monthly_budget == null ? null : Number(c.monthly_budget)
+        if (cur !== n) await repo.update('categories', { id: c.id }, { monthly_budget: n })
+      }
+      setMsg('Presupuestos guardados'); onChange()
+    } catch (e) { setErr((e as Error).message.includes('monthly_budget') ? 'Falta correr el script 004 en Supabase' : (e as Error).message) }
+  }
+  return (
+    <div className="card">
+      <h2>Presupuesto mensual por categoría</h2>
+      <p className="muted">Les avisa en Inicio cuando una categoría pasa del 80% o se excede. Deja vacío lo que no quieras controlar.</p>
+      {cats.map(c => <div className="row" key={c.id}><span>{c.icon} {c.name}</span><input style={{ maxWidth: 150, padding: '7px 10px' }} inputMode="decimal" placeholder="Sin límite" value={vals[c.id] ?? ''} onChange={e => setVals({ ...vals, [c.id]: e.target.value })} /></div>)}
+      <button className="btn block" onClick={save}>Guardar presupuestos</button>
+      {msg && <div className="ok">{msg}</div>}{err && <div className="err">{err}</div>}
+    </div>
   )
 }

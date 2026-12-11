@@ -1,4 +1,4 @@
-import type { ExpenseUnit, IncomeBase, Investment, InvestmentExpense, InvestmentUnit, Member, Transaction } from './types'
+import type { Category, ExpenseUnit, IncomeBase, Investment, InvestmentExpense, InvestmentUnit, Member, Transaction, UnitWeight } from './types'
 
 // ---------- Fechas (siempre como 'YYYY-MM-DD', sin zonas horarias) ----------
 export const pad = (n: number) => String(n).padStart(2, '0')
@@ -220,6 +220,45 @@ export function offspringOf(unitId: string, units: InvestmentUnit[], resultOf: (
 /** Ingresos por ventas individuales de animales. */
 export const unitSales = (inv: Investment, units: InvestmentUnit[]) =>
   units.filter(u => u.investment_id === inv.id && u.status === 'vendida').reduce((a, u) => a + Number(u.sale_price ?? 0), 0)
+
+// ---------- Presupuestos, tendencia, pesajes y recordatorios ----------
+/** Avance de cada categoría frente a su presupuesto mensual (las que tienen presupuesto o gasto). */
+export function budgetRows(byCategory: { category_id: string | null; total: number }[], categories: Category[]) {
+  const spent = new Map(byCategory.map(c => [c.category_id, c.total]))
+  const rows = categories.filter(c => c.kind === 'gasto' && (Number(c.monthly_budget) > 0 || spent.get(c.id)))
+    .map(c => { const b = Number(c.monthly_budget) || 0, x = spent.get(c.id) ?? 0; return { cat: c, spent: x, budget: b, ratio: b ? x / b : null } })
+  const none = spent.get(null); if (none) rows.push({ cat: { id: '', name: 'Sin categoría', kind: 'gasto', default_scope: 'personal', icon: '•' }, spent: none, budget: 0, ratio: null })
+  return rows.sort((a, b) => (b.ratio ?? -1) - (a.ratio ?? -1) || b.spent - a.spent)
+}
+export const budgetLevel = (r: number | null) => r == null ? 'none' : r > 1 ? 'over' : r >= 0.8 ? 'near' : 'ok'
+
+/** Ingresos y gastos (hogar + personales) de los últimos n periodos, del más antiguo al actual. */
+export function trend(history: CycleChange[], current: Period, txs: Transaction[], n = 6) {
+  const ps: Period[] = [current]
+  for (let i = 1; i < n; i++) ps.unshift(prevPeriod(history, ps[0]))
+  return ps.map(p => {
+    const t = txs.filter(x => inPeriod(x.date, p))
+    const [y, m] = p.start.split('-').map(Number)
+    return { period: p, label: MESES[m - 1] + (m === 1 ? ` ${String(y).slice(2)}` : ''),
+      income: t.filter(x => x.kind === 'ingreso').reduce((a, x) => a + Number(x.amount), 0),
+      expense: t.filter(x => x.kind === 'gasto').reduce((a, x) => a + Number(x.amount), 0) }
+  })
+}
+
+/** Pesajes de un animal: último peso y ganancia diaria (total desde el primer pesaje y la más reciente). */
+export function weightStats(unitId: string, weights: UnitWeight[]) {
+  const w = weights.filter(x => x.unit_id === unitId).sort((a, b) => a.date.localeCompare(b.date))
+  if (!w.length) return null
+  const first = w[0], last = w[w.length - 1], prev = w[w.length - 2]
+  const adg = (a: UnitWeight, b: UnitWeight) => { const d = daysBetween(a.date, b.date); return d > 0 ? (Number(b.kg) - Number(a.kg)) / d : null }
+  return { list: w, last: Number(last.kg), lastDate: last.date, gained: Number(last.kg) - Number(first.kg), adgTotal: w.length > 1 ? adg(first, last) : null, adgRecent: prev ? adg(prev, last) : null }
+}
+
+/** Próximas aplicaciones pendientes (vencidas primero). */
+export function upcoming(exps: InvestmentExpense[], today: string, withinDays = 45) {
+  return exps.filter(e => e.next_due && !e.next_done && daysBetween(today, e.next_due) <= withinDays)
+    .map(e => ({ e, days: daysBetween(today, e.next_due!) })).sort((a, b) => a.days - b.days)
+}
 
 export const fmt = (n: number) => '$' + Math.round(n).toLocaleString('es-CO')
 export const pct = (n: number) => (n * 100).toFixed(1).replace('.0', '') + '%'

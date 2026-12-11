@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Repo } from '../lib/repo'
 import type { Investment, InvestmentUnit, InvType, Snapshot } from '../lib/types'
-import { fmt, investmentStats, offspringOf, pct, todayStr, unitCosts, unitSales } from '../lib/finance'
+import { fmt, investmentStats, offspringOf, pct, todayStr, unitCosts, unitSales, upcoming, weightStats } from '../lib/finance'
 import { parseMoney } from '../lib/ocrParse'
 
 const TYPES: Record<InvType, { label: string; icon: string; fields: [string, string][] }> = {
@@ -34,6 +34,13 @@ export function Investments({ snap, repo, userId, onChange }: { snap: Snapshot; 
         <button className={show === 'activa' ? 'on' : ''} onClick={() => setShow('activa')}>Activas ({active.length})</button>
         <button className={show === 'vendida' ? 'on' : ''} onClick={() => setShow('vendida')}>Vendidas ({snap.investments.length - active.length})</button>
       </div>
+      {(() => { const up = upcoming(snap.investmentExpenses, today, 45); if (!up.length) return null
+        const label = (id: string) => snap.investments.find(i => i.id === id)?.name ?? ''
+        const who = (id: string) => { const ls = snap.expenseUnits.filter(l => l.expense_id === id).map(l => snap.investmentUnits.find(u => u.id === l.unit_id)?.label).filter(Boolean); return ls.length ? ` → ${ls.slice(0, 3).join(', ')}${ls.length > 3 ? ` y ${ls.length - 3} más` : ''}` : '' }
+        return <div className="card"><h2>📅 Próximas aplicaciones</h2>
+          {up.map(({ e, days }) => <div className="row" key={e.id}><span>{e.concept}<div className="muted xs">{label(e.investment_id)}{who(e.id)} · {e.next_due}</div></span>
+            <span style={{ textAlign: 'right' }}><strong className={days < 0 ? 'neg' : ''} style={{ fontSize: 13 }}>{days < 0 ? `⏰ vencida ${-days}d` : days === 0 ? 'hoy' : `en ${days}d`}</strong><br /><button className="linkbtn xs" onClick={async () => { await repo.markNextDone(e.id, true); onChange() }}>marcar hecho</button></span></div>)}
+        </div> })()}
       <button className="btn block" style={{ marginTop: 0, marginBottom: 12 }} onClick={() => setCreating(true)}>➕ Nueva inversión</button>
       {list.length === 0 && <p className="muted center">Sin inversiones aquí.</p>}
       {list.map(i => {
@@ -45,10 +52,10 @@ export function Investments({ snap, repo, userId, onChange }: { snap: Snapshot; 
               <div><strong>{TYPES[i.type].icon} {i.name}</strong><div className="muted xs">{TYPES[i.type].label} · de {name(i.owner_id)} · {s.days} días{i.status === 'activa' ? ' en inventario' : ''}{nUnits > 1 ? ` · ${nUnits} ${i.type === 'ganado' ? 'animales' : 'unidades'}` : ''}{(() => { const c = snap.investmentUnits.find(u => u.investment_id === i.id && u.mother_id); const mo = c && snap.investmentUnits.filter(u => u.investment_id === i.id).length === 1 ? motherOf(c, snap) : null; return mo ? <> · 🍼 cría de <strong>{mo.text}</strong></> : null })()}</div></div>
               <div className="muted xs">{open === i.id ? '▴' : '▾'}</div>
             </div>
-            <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr 1fr', marginTop: 8 }}>
-              <div className="tile sun"><div className="lbl">{i.details?.origen === 'cría' ? 'Parto' : 'Compra'}</div><div className="val" style={{ fontSize: 15 }}>{fmt(i.purchase_cost)}</div></div>
-              <div className="tile coral"><div className="lbl">Gastos adic. ({snap.investmentExpenses.filter(e => e.investment_id === i.id).length})</div><div className="val" style={{ fontSize: 15 }}>{fmt(s.expenses)}</div></div>
-              <div className="tile teal"><div className="lbl">Costo total</div><div className="val" style={{ fontSize: 15 }}>{fmt(s.totalCost)}</div></div>
+            <div className="grid2" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, marginTop: 8 }}>
+              <div className="tile sun" style={{ padding: 9 }}><div className="lbl">{i.details?.origen === 'cría' ? 'Parto' : 'Compra'}</div><div className="val" style={{ fontSize: 13.5, whiteSpace: 'nowrap', letterSpacing: -0.2 }}>{fmt(i.purchase_cost)}</div></div>
+              <div className="tile coral" style={{ padding: 9 }}><div className="lbl">Gastos adic. ({snap.investmentExpenses.filter(e => e.investment_id === i.id).length})</div><div className="val" style={{ fontSize: 13.5, whiteSpace: 'nowrap', letterSpacing: -0.2 }}>{fmt(s.expenses)}</div></div>
+              <div className="tile teal" style={{ padding: 9 }}><div className="lbl">Costo total</div><div className="val" style={{ fontSize: 13.5, whiteSpace: 'nowrap', letterSpacing: -0.2 }}>{fmt(s.totalCost)}</div></div>
             </div>
             {open !== i.id && <div className="muted xs center" style={{ marginTop: 6 }}>Toca para ver gastos ▾</div>}
             {i.status === 'vendida' && s.profit != null && (
@@ -94,12 +101,13 @@ function InvDetail({ inv, snap, repo, userId, onChange }: { inv: Investment; sna
   const [newUnit, setNewUnit] = useState(''); const [bulk, setBulk] = useState('')
   const [openUnit, setOpenUnit] = useState<string | null>(null)
   const [uPrice, setUPrice] = useState(''); const [uDate, setUDate] = useState(todayStr())
+  const [next, setNext] = useState(''); const [kg, setKg] = useState(''); const [kgDate, setKgDate] = useState(todayStr())
   const toggle = (id: string) => setSel(sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id])
   async function addExp(e: React.FormEvent) {
     e.preventDefault(); setErr('')
     const n = amt.trim() === '' || amt.trim() === '0' ? 0 : parseMoney(amt)
     if (n == null || !concept.trim()) return setErr('Escribe concepto y valor (0 si es solo seguimiento)')
-    try { await repo.addInvestmentExpense(inv.id, date, concept.trim().slice(0, 120), n, sel); setConcept(''); setAmt(''); setSel([]); onChange() } catch (e) { setErr((e as Error).message) }
+    try { await repo.addInvestmentExpense(inv.id, date, concept.trim().slice(0, 120), n, sel, next || null); setConcept(''); setAmt(''); setSel([]); setNext(''); onChange() } catch (e) { setErr((e as Error).message) }
   }
   async function addUnits(e: React.FormEvent) {
     e.preventDefault(); setErr('')
@@ -118,6 +126,10 @@ function InvDetail({ inv, snap, repo, userId, onChange }: { inv: Investment; sna
     setErr(''); const p = parseMoney(uPrice); if (!p) return setErr('Escribe el precio de venta')
     try { await repo.update('investment_units', { id }, { status: 'vendida', sale_price: p, sale_date: uDate }); setUPrice(''); setOpenUnit(null); onChange() } catch (e) { setErr((e as Error).message) }
   }
+  async function addWeight(unitId: string) {
+    setErr(''); const n = parseMoney(kg); if (!n || n >= 5000) return setErr('Escribe el peso en kg')
+    try { await repo.insert('unit_weights', { unit_id: unitId, date: kgDate, kg: n }); setKg(''); onChange() } catch (e) { setErr((e as Error).message.includes('unit_weights') ? 'Falta correr el script 004 en Supabase' : (e as Error).message) }
+  }
   async function unitStatus(id: string, status: 'baja' | 'activa') { setErr(''); try { await repo.update('investment_units', { id }, { status, sale_price: null, sale_date: null }); onChange() } catch (e) { setErr((e as Error).message) } }
   async function sell(e: React.FormEvent) {
     e.preventDefault(); setErr('')
@@ -130,6 +142,17 @@ function InvDetail({ inv, snap, repo, userId, onChange }: { inv: Investment; sna
       <div className="muted xs">{inv.details?.origen === 'cría' ? 'Nació' : 'Compra'}: {inv.purchase_date} · {fmt(inv.purchase_cost)}{Object.entries(inv.details ?? {}).filter(([, v]) => v).map(([k, v]) => ` · ${k}: ${v}`).join('')}</div>
       {inv.notes && <p className="muted xs">{inv.notes}</p>}
       <h2 style={{ marginTop: 14 }}>{inv.type === 'ganado' ? '🐄 Animales' : '📦 Unidades'} ({activeUnits.length}{units.length > activeUnits.length ? ` de ${units.length}` : ''})</h2>
+      {units.length > 0 && inv.type === 'ganado' && (() => {
+        const ws = activeUnits.map(u => weightStats(u.id, snap.unitWeights ?? [])).filter(Boolean) as NonNullable<ReturnType<typeof weightStats>>[]
+        const avg = ws.length ? ws.reduce((a, w) => a + w.last, 0) / ws.length : null
+        const adgs = ws.map(w => w.adgTotal).filter((x): x is number => x != null)
+        return <><div className="stat4">
+          <div><div className="v">{activeUnits.length}</div><div className="l">en pie</div></div>
+          <div><div className="v">{units.filter(u => u.status === 'vendida').length}</div><div className="l">vendidas</div></div>
+          <div><div className="v">{units.filter(u => u.status === 'baja').length}</div><div className="l">bajas</div></div>
+          <div><div className="v">{avg ? Math.round(avg) : '—'}</div><div className="l">kg prom.</div></div>
+        </div>{adgs.length > 0 && <div className="muted xs center">Ganancia diaria promedio del lote: <strong>{Math.round(adgs.reduce((a, x) => a + x, 0) / adgs.length * 1000)} g/día</strong></div>}</>
+      })()}
       {units.length === 0 && <p className="muted xs">Opcional: agrega cada {animal} para llevar su historial y venderlos por separado.</p>}
       {units.map(u => (
         <div key={u.id} style={{ borderTop: '1px dashed var(--line)', padding: '6px 0' }}>
@@ -143,6 +166,12 @@ function InvDetail({ inv, snap, repo, userId, onChange }: { inv: Investment; sna
               return <div className="xs" style={{ margin: '4px 0' }}>👶 Crías: {o.direct.map((k, i) => <span key={k.id}>{i ? ', ' : ''}{k.investment_id === inv.id ? <button className="linkbtn xs" onClick={() => setOpenUnit(k.id)}>{k.label}</button> : <span>{k.label} <span className="muted">(inversión aparte)</span></span>}</span>)}{o.kids.length > o.direct.length ? ` (+${o.kids.length - o.direct.length} nietas)` : ''}
                 <div className="muted xs">{o.alive} en pie · {o.soldCount} vendidas{o.soldCount ? <> · <strong className={o.profit >= 0 ? 'pos' : 'neg'}>{o.profit >= 0 ? 'ganancia' : 'pérdida'} por crías {fmt(Math.abs(o.profit))}</strong></> : ''}</div>
                 {u.status === 'vendida' && <div className="xs">Resultado total con crías: <strong className={(Number(u.sale_price ?? 0) - (costs[u.id]?.cost ?? 0) + o.profit) >= 0 ? 'pos' : 'neg'}>{fmt(Number(u.sale_price ?? 0) - (costs[u.id]?.cost ?? 0) + o.profit)}</strong></div>}
+              </div> })()}
+            {inv.type === 'ganado' && (() => { const w = weightStats(u.id, snap.unitWeights ?? [])
+              return <div style={{ margin: '4px 0 6px' }}>
+                {w ? <div className="xs">⚖️ <strong>{w.last} kg</strong> ({w.lastDate}){w.adgTotal != null && <> · ganó {w.gained >= 0 ? '+' : ''}{Math.round(w.gained)} kg · <strong className={w.adgTotal >= 0 ? 'pos' : 'neg'}>{Math.round(w.adgTotal * 1000)} g/día</strong></>}{w.adgRecent != null && w.list.length > 2 && <span className="muted"> (último tramo {Math.round(w.adgRecent * 1000)} g/día)</span>}</div>
+                  : <div className="muted xs">⚖️ Sin pesajes todavía.</div>}
+                {u.status === 'activa' && <div style={{ display: 'flex', gap: 6, marginTop: 4 }}><input style={{ flex: '1 1 0', minWidth: 0 }} inputMode="decimal" placeholder="Peso kg" value={kg} onChange={e => setKg(e.target.value)} /><input style={{ flex: '1.3 1 0', minWidth: 0 }} type="date" value={kgDate} onChange={e => setKgDate(e.target.value)} /><button className="btn secondary" style={{ padding: '8px 10px' }} onClick={() => addWeight(u.id)}>Pesar</button></div>}
               </div> })()}
             {(costs[u.id]?.treatments ?? []).length === 0 && <div className="muted xs">Sin tratamientos propios.</div>}
             {(costs[u.id]?.treatments ?? []).map(t => <div className="row xs" key={t.id}><span>{t.date} · {t.concept}</span><span>{Number(t.amount) ? fmt(Number(t.amount) / Math.max(1, links.filter(l => l.expense_id === t.id).length)) : 'seguimiento'}</span></div>)}
@@ -164,7 +193,7 @@ function InvDetail({ inv, snap, repo, userId, onChange }: { inv: Investment; sna
       </form>}
 
       <h2 style={{ marginTop: 14 }}>Gastos y seguimiento ({exps.length})</h2>
-      {exps.map(e => { const who = unitsOf(e.id); return <div className="row" key={e.id}><span>{e.concept}<div className="muted xs">{e.date} · {who.length ? `→ ${who.length > 3 ? `${who.slice(0, 3).join(', ')} y ${who.length - 3} más` : who.join(', ')}` : 'todo el lote'}</div></span><span><strong>{Number(e.amount) ? fmt(e.amount) : 'seguim.'}</strong> {(canManage || e.created_by === userId) && <button className="linkbtn xs" onClick={async () => { setErr(''); try { await repo.remove('investment_expenses', e.id); onChange() } catch (er) { setErr((er as Error).message) } }}>quitar</button>}</span></div> })}
+      {exps.map(e => { const who = unitsOf(e.id); return <div className="row" key={e.id}><span>{e.concept}<div className="muted xs">{e.date} · {who.length ? `→ ${who.length > 3 ? `${who.slice(0, 3).join(', ')} y ${who.length - 3} más` : who.join(', ')}` : 'todo el lote'}{e.next_due ? <> · {e.next_done ? '✓ refuerzo hecho' : `📅 próxima ${e.next_due}`}</> : null}</div></span><span><strong>{Number(e.amount) ? fmt(e.amount) : 'seguim.'}</strong> {(canManage || e.created_by === userId) && <button className="linkbtn xs" onClick={async () => { setErr(''); try { await repo.remove('investment_expenses', e.id); onChange() } catch (er) { setErr((er as Error).message) } }}>quitar</button>}</span></div> })}
       <form onSubmit={addExp}>
         <div className="grid2"><input placeholder="Concepto (ej: vitaminas, vacuna)" maxLength={120} value={concept} onChange={e => setConcept(e.target.value)} /><input placeholder="Valor total (0 = seguimiento)" inputMode="decimal" value={amt} onChange={e => setAmt(e.target.value)} /></div>
         {activeUnits.length > 0 && <div style={{ marginTop: 8 }}>
@@ -174,7 +203,8 @@ function InvDetail({ inv, snap, repo, userId, onChange }: { inv: Investment; sna
             {activeUnits.map(u => <button type="button" key={u.id} className={'chip ' + (sel.includes(u.id) ? 'hogar' : '')} style={{ border: '1px solid var(--line)', padding: '6px 10px', fontSize: 13, background: sel.includes(u.id) ? undefined : '#fff' }} onClick={() => toggle(u.id)}>{sel.includes(u.id) ? '✓ ' : ''}{u.label}</button>)}
           </div>
         </div>}
-        <div className="grid2" style={{ marginTop: 8 }}><input type="date" value={date} onChange={e => setDate(e.target.value)} /><button className="btn secondary">Agregar</button></div>
+        <div className="grid2" style={{ marginTop: 8, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}><div><label className="f" style={{ marginTop: 0 }}>Fecha</label><input type="date" value={date} onChange={e => setDate(e.target.value)} /></div><div><label className="f" style={{ marginTop: 0 }}>Próxima (opcional)</label><input type="date" value={next} min={date} onChange={e => setNext(e.target.value)} /></div></div>
+        <button className="btn secondary block" style={{ marginTop: 8 }}>Agregar</button>
       </form>
       {inv.status === 'activa' && canManage && (!selling
         ? <button className="btn block" onClick={() => setSelling(true)}>💰 Registrar venta</button>

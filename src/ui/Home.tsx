@@ -1,17 +1,27 @@
 import type { Snapshot } from '../lib/types'
-import { fmt, payDatesIn, pct, summarize } from '../lib/finance'
+import { budgetLevel, budgetRows, fmt, payDatesIn, pct, summarize, todayStr, trend, upcoming } from '../lib/finance'
+import { BudgetBar, TrendChart } from './Charts'
 import { PeriodNav, currentPeriod } from './Period'
 
-export function Home({ snap, anchor, setAnchor }: { snap: Snapshot; anchor: string; setAnchor: (k: string) => void }) {
+export function Home({ snap, anchor, setAnchor, go }: { snap: Snapshot; anchor: string; setAnchor: (k: string) => void; go?: (tab: string) => void }) {
   const hist = snap.household.cycle_history ?? []
   const p = currentPeriod(hist, anchor)
   const s = summarize(p, snap.members, snap.incomeBases, snap.transactions, snap.investmentExpenses, snap.investments, snap.investmentUnits)
   const name = (id: string) => snap.members.find(m => m.user_id === id)?.display_name ?? '—'
-  const cat = (id: string | null) => snap.categories.find(c => c.id === id)
   const [a, b] = s.members
+  const budgets = budgetRows(s.byCategory, snap.categories)
+  const over = budgets.filter(r => budgetLevel(r.ratio) === 'over'), near = budgets.filter(r => budgetLevel(r.ratio) === 'near')
+  const tasks = upcoming(snap.investmentExpenses, todayStr(), 7)
+  const invName = (id: string) => snap.investments.find(i => i.id === id)?.name ?? ''
+  const tr = trend(hist, p, snap.transactions, 6)
+  const spent = s.byCategory.reduce((x, c) => x + c.total, 0)
+  const saveRate = s.totalIncome > 0 ? (s.totalIncome - spent) / s.totalIncome : null
   return (
     <>
       <PeriodNav period={p} history={hist} set={setAnchor} />
+      {over.map(r => <div className="alert over" key={r.cat.id}>🔴 <span><strong>{r.cat.name}</strong>: se pasaron {fmt(r.spent - r.budget)} del presupuesto ({fmt(r.budget)}).</span></div>)}
+      {near.map(r => <div className="alert near" key={r.cat.id}>⚠️ <span><strong>{r.cat.name}</strong>: van en {pct(r.ratio!)} del presupuesto. Quedan {fmt(r.budget - r.spent)}.</span></div>)}
+      {tasks.map(({ e, days }) => <div className="alert task" key={e.id} onClick={() => go?.('inversiones')} style={{ cursor: 'pointer' }}>📅 <span><strong>{e.concept}</strong> · {invName(e.investment_id)} · {days < 0 ? `vencida hace ${-days} días` : days === 0 ? 'es hoy' : `en ${days} días`}</span></div>)}
       <div className="card">
         <div className="muted">Resultado del periodo (ambos)</div>
         <div className={'big ' + (s.totalBalance >= 0 ? 'pos' : 'neg')}>{s.totalBalance >= 0 ? 'Sobran ' : 'Faltan '}{fmt(Math.abs(s.totalBalance))}</div>
@@ -19,7 +29,9 @@ export function Home({ snap, anchor, setAnchor }: { snap: Snapshot; anchor: stri
           <div className="tile teal"><div className="lbl">Ingresos</div><div className="val">{fmt(s.totalIncome)}</div></div>
           <div className="tile coral"><div className="lbl">Gastos del hogar</div><div className="val">{fmt(s.hogarTotal)}</div></div>
         </div>
+        {saveRate != null && <div className="row" style={{ marginTop: 6 }}><span className="muted">Tasa de ahorro (ingresos − gastos)</span><strong className={saveRate >= 0 ? 'pos' : 'neg'}>{pct(saveRate)}</strong></div>}
       </div>
+      {tr.some(x => x.income || x.expense) && <div className="card"><h2>Últimos 6 meses</h2><TrendChart data={tr} /></div>}
       {a && b && (
         <div className="card">
           <h2>Reparto del hogar</h2>
@@ -33,6 +45,19 @@ export function Home({ snap, anchor, setAnchor }: { snap: Snapshot; anchor: stri
             : <div className="ok">✅ Están a mano en los gastos del hogar.</div>}
         </div>
       )}
+      {budgets.length > 0 && (
+        <div className="card">
+          <div className="row" style={{ padding: 0 }}><h2 style={{ margin: 0 }}>Gastos y presupuesto</h2>{go && <button className="linkbtn xs" onClick={() => go('ajustes')}>Fijar presupuestos</button>}</div>
+          {budgets.slice(0, 10).map(r => {
+            const lv = budgetLevel(r.ratio)
+            return <div key={r.cat.id} style={{ padding: '8px 0', borderTop: '1px dashed var(--line)' }}>
+              <div className="row" style={{ padding: 0 }}><span>{r.cat.icon} {r.cat.name}</span><strong>{fmt(r.spent)}{r.budget ? <span className="muted"> / {fmt(r.budget)}</span> : null}</strong></div>
+              {r.budget > 0 && <><BudgetBar spent={r.spent} budget={r.budget} />
+                <div className="xs" style={{ marginTop: 2, color: lv === 'over' ? 'var(--red)' : 'var(--muted)' }}>{lv === 'over' ? `🔴 Excedido por ${fmt(r.spent - r.budget)}` : lv === 'near' ? `⚠️ Quedan ${fmt(r.budget - r.spent)}` : `✓ Quedan ${fmt(r.budget - r.spent)}`}</div></>}
+            </div>
+          })}
+        </div>
+      )}
       {s.members.map(m => (
         <div className="card" key={m.user_id}>
           <h2>{m.name}</h2>
@@ -44,12 +69,6 @@ export function Home({ snap, anchor, setAnchor }: { snap: Snapshot; anchor: stri
           {(() => { const mem = snap.members.find(x => x.user_id === m.user_id)!; const d = payDatesIn(mem, p); return d.length ? <div className="muted">Pago {mem.pay_frequency}: {d.join(', ')}</div> : null })()}
         </div>
       ))}
-      {s.byCategory.length > 0 && (
-        <div className="card">
-          <h2>Gastos por categoría</h2>
-          {s.byCategory.slice(0, 8).map(c => <div className="row" key={String(c.category_id)}><span>{cat(c.category_id)?.icon ?? '•'} {cat(c.category_id)?.name ?? 'Sin categoría'}</span><strong>{fmt(c.total)}</strong></div>)}
-        </div>
-      )}
     </>
   )
 }
