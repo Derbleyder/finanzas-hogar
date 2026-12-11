@@ -120,12 +120,12 @@ function InvDetail({ inv, snap, repo, userId, onChange }: { inv: Investment; sna
         <div key={u.id} style={{ borderTop: '1px dashed var(--line)', padding: '6px 0' }}>
           <div className="row" style={{ cursor: 'pointer', padding: 0 }} onClick={() => setOpenUnit(openUnit === u.id ? null : u.id)}>
             <span style={{ opacity: u.status === 'activa' ? 1 : 0.55 }}>{inv.type === 'ganado' ? '🐮' : '•'} <strong>{u.label}</strong> <span className="muted xs">{u.status === 'vendida' ? `vendida ${fmt(u.sale_price ?? 0)}` : u.status === 'baja' ? 'baja' : `${costs[u.id]?.treatments.length ?? 0} registros`}</span></span>
-            <span className="xs">{fmt(costs[u.id]?.cost ?? 0)} ▾</span>
+            <span className="xs" style={{ textAlign: 'right' }}>{fmt(costs[u.id]?.cost ?? 0)} ▾{u.status === 'vendida' && (() => { const g = Number(u.sale_price ?? 0) - (costs[u.id]?.cost ?? 0); return <div style={{ color: g >= 0 ? 'var(--green)' : 'var(--red)', fontWeight: 700 }}>{g >= 0 ? 'Ganó ' : 'Perdió '}{fmt(Math.abs(g))}</div> })()}</span>
           </div>
           {openUnit === u.id && <div style={{ paddingLeft: 10 }}>
             {(costs[u.id]?.treatments ?? []).length === 0 && <div className="muted xs">Sin tratamientos propios.</div>}
             {(costs[u.id]?.treatments ?? []).map(t => <div className="row xs" key={t.id}><span>{t.date} · {t.concept}</span><span>{Number(t.amount) ? fmt(Number(t.amount) / Math.max(1, links.filter(l => l.expense_id === t.id).length)) : 'seguimiento'}</span></div>)}
-            <div className="muted xs">Costo: su parte de la compra y gastos generales + sus tratamientos.</div>
+            <div className="muted xs">Costo: su parte de la compra y gastos generales + sus tratamientos.{u.status === 'vendida' && costs[u.id]?.cost ? ` Vendida en ${fmt(u.sale_price ?? 0)}: rentabilidad ${pct((Number(u.sale_price ?? 0) - costs[u.id].cost) / costs[u.id].cost)}.` : ''}</div>
             {u.status === 'activa' && canManage && <div className="grid2" style={{ marginTop: 6 }}>
               <input inputMode="decimal" placeholder="Precio de venta" value={uPrice} onChange={e => setUPrice(e.target.value)} />
               <input type="date" value={uDate} onChange={e => setUDate(e.target.value)} />
