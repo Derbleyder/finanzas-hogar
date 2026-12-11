@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Repo } from '../lib/repo'
 import type { Investment, InvType, Snapshot } from '../lib/types'
-import { fmt, investmentStats, pct, todayStr, unitCosts, unitSales } from '../lib/finance'
+import { fmt, investmentStats, offspringOf, pct, todayStr, unitCosts, unitSales } from '../lib/finance'
 import { parseMoney } from '../lib/ocrParse'
 
 const TYPES: Record<InvType, { label: string; icon: string; fields: [string, string][] }> = {
@@ -79,6 +79,8 @@ function InvDetail({ inv, snap, repo, userId, onChange }: { inv: Investment; sna
   const [newUnit, setNewUnit] = useState(''); const [bulk, setBulk] = useState('')
   const [openUnit, setOpenUnit] = useState<string | null>(null)
   const [uPrice, setUPrice] = useState(''); const [uDate, setUDate] = useState(todayStr())
+  const [cria, setCria] = useState(''); const [criaDate, setCriaDate] = useState(todayStr())
+  const labelOf = (id?: string | null) => units.find(x => x.id === id)?.label ?? '—'
   const toggle = (id: string) => setSel(sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id])
   async function addExp(e: React.FormEvent) {
     e.preventDefault(); setErr('')
@@ -103,6 +105,10 @@ function InvDetail({ inv, snap, repo, userId, onChange }: { inv: Investment; sna
     setErr(''); const p = parseMoney(uPrice); if (!p) return setErr('Escribe el precio de venta')
     try { await repo.update('investment_units', { id }, { status: 'vendida', sale_price: p, sale_date: uDate }); setUPrice(''); setOpenUnit(null); onChange() } catch (e) { setErr((e as Error).message) }
   }
+  async function addCria(mother: string) {
+    setErr(''); if (!cria.trim()) return setErr('Escribe el nombre de la cría')
+    try { await repo.insert('investment_units', { investment_id: inv.id, label: cria.trim().slice(0, 60), status: 'activa', mother_id: mother, born_date: criaDate }); setCria(''); onChange() } catch (e) { setErr((e as Error).message) }
+  }
   async function unitStatus(id: string, status: 'baja' | 'activa') { setErr(''); try { await repo.update('investment_units', { id }, { status, sale_price: null, sale_date: null }); onChange() } catch (e) { setErr((e as Error).message) } }
   async function sell(e: React.FormEvent) {
     e.preventDefault(); setErr('')
@@ -119,18 +125,29 @@ function InvDetail({ inv, snap, repo, userId, onChange }: { inv: Investment; sna
       {units.map(u => (
         <div key={u.id} style={{ borderTop: '1px dashed var(--line)', padding: '6px 0' }}>
           <div className="row" style={{ cursor: 'pointer', padding: 0 }} onClick={() => setOpenUnit(openUnit === u.id ? null : u.id)}>
-            <span style={{ opacity: u.status === 'activa' ? 1 : 0.55 }}>{inv.type === 'ganado' ? '🐮' : '•'} <strong>{u.label}</strong> <span className="muted xs">{u.status === 'vendida' ? `vendida ${fmt(u.sale_price ?? 0)}` : u.status === 'baja' ? 'baja' : `${costs[u.id]?.treatments.length ?? 0} registros`}</span></span>
+            <span style={{ opacity: u.status === 'activa' ? 1 : 0.55 }}>{inv.type === 'ganado' ? '🐮' : '•'} <strong>{u.label}</strong>{u.mother_id && <span className="muted xs"> · cría de {labelOf(u.mother_id)}</span>} <span className="muted xs">{u.status === 'vendida' ? `vendida ${fmt(u.sale_price ?? 0)}` : u.status === 'baja' ? 'baja' : `${costs[u.id]?.treatments.length ?? 0} registros`}</span></span>
             <span className="xs" style={{ textAlign: 'right' }}>{fmt(costs[u.id]?.cost ?? 0)} ▾{u.status === 'vendida' && (() => { const g = Number(u.sale_price ?? 0) - (costs[u.id]?.cost ?? 0); return <div style={{ color: g >= 0 ? 'var(--green)' : 'var(--red)', fontWeight: 700 }}>{g >= 0 ? 'Ganó ' : 'Perdió '}{fmt(Math.abs(g))}</div> })()}</span>
           </div>
           {openUnit === u.id && <div style={{ paddingLeft: 10 }}>
+            {u.mother_id && <div className="xs">🍼 Nació {u.born_date ?? ''} · madre: <button className="linkbtn xs" onClick={() => setOpenUnit(u.mother_id!)}>{labelOf(u.mother_id)}</button></div>}
+            {(() => { const o = offspringOf(u.id, units, costs); if (!o.kids.length) return null
+              return <div className="xs" style={{ margin: '4px 0' }}>👶 Crías: {o.direct.map((k, i) => <span key={k.id}>{i ? ', ' : ''}<button className="linkbtn xs" onClick={() => setOpenUnit(k.id)}>{k.label}</button></span>)}{o.kids.length > o.direct.length ? ` (+${o.kids.length - o.direct.length} nietas)` : ''}
+                <div className="muted xs">{o.alive} en pie · {o.soldCount} vendidas{o.soldCount ? <> · <strong className={o.profit >= 0 ? 'pos' : 'neg'}>{o.profit >= 0 ? 'ganancia' : 'pérdida'} por crías {fmt(Math.abs(o.profit))}</strong></> : ''}</div>
+                {u.status === 'vendida' && <div className="xs">Resultado total con crías: <strong className={(Number(u.sale_price ?? 0) - (costs[u.id]?.cost ?? 0) + o.profit) >= 0 ? 'pos' : 'neg'}>{fmt(Number(u.sale_price ?? 0) - (costs[u.id]?.cost ?? 0) + o.profit)}</strong></div>}
+              </div> })()}
             {(costs[u.id]?.treatments ?? []).length === 0 && <div className="muted xs">Sin tratamientos propios.</div>}
             {(costs[u.id]?.treatments ?? []).map(t => <div className="row xs" key={t.id}><span>{t.date} · {t.concept}</span><span>{Number(t.amount) ? fmt(Number(t.amount) / Math.max(1, links.filter(l => l.expense_id === t.id).length)) : 'seguimiento'}</span></div>)}
-            <div className="muted xs">Costo: su parte de la compra y gastos generales + sus tratamientos.{u.status === 'vendida' && costs[u.id]?.cost ? ` Vendida en ${fmt(u.sale_price ?? 0)}: rentabilidad ${pct((Number(u.sale_price ?? 0) - costs[u.id].cost) / costs[u.id].cost)}.` : ''}</div>
+            <div className="muted xs">{u.mother_id ? 'Costo: su parte de los gastos generales + sus tratamientos (nació en la finca, no tiene costo de compra).' : 'Costo: su parte de la compra y gastos generales + sus tratamientos.'}{u.status === 'vendida' && costs[u.id]?.cost ? ` Vendida en ${fmt(u.sale_price ?? 0)}: rentabilidad ${pct((Number(u.sale_price ?? 0) - costs[u.id].cost) / costs[u.id].cost)}.` : ''}</div>
             {u.status === 'activa' && canManage && <div className="grid2" style={{ marginTop: 6 }}>
               <input inputMode="decimal" placeholder="Precio de venta" value={uPrice} onChange={e => setUPrice(e.target.value)} />
               <input type="date" value={uDate} onChange={e => setUDate(e.target.value)} />
               <button className="btn secondary" onClick={() => sellUnit(u.id)}>Vender {animal}</button>
               <button className="btn danger" onClick={() => unitStatus(u.id, 'baja')}>Dar de baja</button>
+            </div>}
+            {u.status === 'activa' && inv.type === 'ganado' && inv.status === 'activa' && <div className="grid2" style={{ marginTop: 6 }}>
+              <input maxLength={60} placeholder="Nombre de la cría" value={cria} onChange={e => setCria(e.target.value)} />
+              <input type="date" value={criaDate} onChange={e => setCriaDate(e.target.value)} />
+              <button className="btn secondary" style={{ gridColumn: '1 / -1' }} onClick={() => addCria(u.id)}>🍼 Registrar cría de {u.label}</button>
             </div>}
             {u.status !== 'activa' && canManage && <button className="linkbtn xs" onClick={() => unitStatus(u.id, 'activa')}>reactivar</button>}
           </div>}

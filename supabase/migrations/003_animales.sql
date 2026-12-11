@@ -14,6 +14,10 @@ create table if not exists public.investment_units (
   check (status <> 'vendida' or (sale_price is not null and sale_date is not null))
 );
 create index if not exists inv_units_inv on public.investment_units(investment_id);
+-- Crías: cada cría es un animal independiente pero guarda quién es su madre
+alter table public.investment_units add column if not exists mother_id uuid references public.investment_units(id) on delete set null;
+alter table public.investment_units add column if not exists born_date date;
+create index if not exists inv_units_mother on public.investment_units(mother_id);
 
 -- Un gasto/tratamiento aplicado a uno o varios animales (sin filas = todo el lote)
 create table if not exists public.investment_expense_units (
@@ -38,6 +42,11 @@ begin
     end if;
     if not exists(select 1 from public.investments i where i.id = new.investment_id and i.household_id = new.household_id) then
       raise exception 'Inversión inválida';
+    end if;
+    if new.mother_id is not null and (new.mother_id = new.id or not exists(
+         select 1 from public.investment_units m where m.id = new.mother_id and m.investment_id = new.investment_id
+           and m.household_id = new.household_id and m.mother_id is distinct from new.id)) then
+      raise exception 'Madre inválida';
     end if;
   else -- investment_expense_units: gasto y animal deben ser de la misma inversión y hogar
     if not exists(select 1 from public.investment_expenses e join public.investment_units u on u.investment_id = e.investment_id

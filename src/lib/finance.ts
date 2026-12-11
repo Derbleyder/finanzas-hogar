@@ -189,19 +189,32 @@ export function investmentStats(inv: Investment, exps: InvestmentExpense[], toda
 /** Costo de cada animal: su parte de la compra y de los gastos generales del lote + los tratamientos que se le aplicaron (repartidos entre los animales marcados). */
 export function unitCosts(inv: Investment, units: InvestmentUnit[], exps: InvestmentExpense[], links: ExpenseUnit[]) {
   const mine = units.filter(u => u.investment_id === inv.id)
-  const n = mine.length || 1
+  const bought = mine.filter(u => !u.mother_id).length || 1
   const invExps = exps.filter(e => e.investment_id === inv.id)
   const byExp = new Map<string, string[]>()
   for (const l of links) if (invExps.some(e => e.id === l.expense_id)) byExp.set(l.expense_id, [...(byExp.get(l.expense_id) ?? []), l.unit_id])
   const general = invExps.filter(e => !byExp.has(e.id)).reduce((a, e) => a + Number(e.amount), 0)
-  const base = (Number(inv.purchase_cost) + general) / n
+  // La compra se reparte solo entre los animales comprados (las crías nacieron, no se compraron); los gastos generales entre todos.
+  const shareGeneral = mine.length ? general / mine.length : 0
   const out: Record<string, { cost: number; treatments: InvestmentExpense[] }> = {}
-  for (const u of mine) out[u.id] = { cost: base, treatments: [] }
+  for (const u of mine) out[u.id] = { cost: shareGeneral + (u.mother_id ? 0 : Number(inv.purchase_cost) / bought), treatments: [] }
   for (const e of invExps) {
     const us = byExp.get(e.id); if (!us) continue
     for (const u of us) if (out[u]) { out[u].cost += Number(e.amount) / us.length; out[u].treatments.push(e) }
   }
   return out
+}
+/** Crías de un animal (hijas, nietas…) y lo que dejaron: ganancia de las vendidas y cuántas siguen en pie. */
+export function offspringOf(unitId: string, units: InvestmentUnit[], costs: Record<string, { cost: number }>) {
+  const kids: InvestmentUnit[] = []
+  const seen = new Set([unitId]); let front = [unitId]
+  for (let d = 0; d < 20 && front.length; d++) {
+    const next = units.filter(u => u.mother_id && front.includes(u.mother_id) && !seen.has(u.id))
+    next.forEach(u => seen.add(u.id)); kids.push(...next); front = next.map(u => u.id)
+  }
+  const sold = kids.filter(k => k.status === 'vendida')
+  const profit = sold.reduce((a, k) => a + Number(k.sale_price ?? 0) - (costs[k.id]?.cost ?? 0), 0)
+  return { kids, direct: kids.filter(k => k.mother_id === unitId), soldCount: sold.length, profit, alive: kids.filter(k => k.status === 'activa').length }
 }
 /** Ingresos por ventas individuales de animales. */
 export const unitSales = (inv: Investment, units: InvestmentUnit[]) =>

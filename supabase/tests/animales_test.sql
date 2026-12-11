@@ -45,4 +45,21 @@ do $$ begin
   update public.investment_units set status='vendida', sale_price=4000000, sale_date='2026-12-01' where label='Vaca 1';
 end $$;
 reset role;
+-- crías: madre del mismo lote, no ajena, no ella misma
+select pg_temp.as_user('11111111-1111-1111-1111-111111111111');
+do $$ declare m uuid; c uuid; begin
+  select id into m from public.investment_units where label='Vaca 2';
+  insert into public.investment_units(investment_id,label,mother_id,born_date) values (current_setting('t.lote')::uuid,'Tapete',m,'2026-11-20') returning id into c;
+  insert into public.investment_units(investment_id,label,mother_id) values (current_setting('t.lote')::uuid,'Carmen',m);
+  perform pg_temp.expect_error(format($q$ update public.investment_units set mother_id=id where id=%L $q$, c), 'madre de sí misma');
+  perform pg_temp.expect_error(format($q$ update public.investment_units set mother_id=%L where id=%L $q$, c, m), 'ciclo madre-cría');
+  if (select count(*) from public.investment_units where mother_id=m) <> 2 then raise exception 'FALLO: crías'; end if;
+end $$;
+reset role;
+select set_config('t.madre', (select id::text from public.investment_units where label='Vaca 2'), false);
+select pg_temp.as_user('55555555-5555-5555-5555-555555555555');
+do $$ begin
+  perform pg_temp.expect_error(format($q$ insert into public.investment_units(investment_id,label,mother_id) values (%L,'Y',%L) $q$, current_setting('t.otro'), current_setting('t.madre')), 'madre ajena');
+end $$;
+reset role;
 \echo 'PRUEBAS DE ANIMALES PASARON'

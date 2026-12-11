@@ -115,7 +115,7 @@ describe('revisión Codex 2: centavos', () => {
   })
 })
 
-import { unitCosts, unitSales } from './finance'
+import { offspringOf, unitCosts, unitSales } from './finance'
 import type { InvestmentUnit } from './types'
 describe('animales', () => {
   const inv = { id: 'g', owner_id: A, type: 'ganado', name: 'Lote', details: {}, purchase_cost: 10_000_000, purchase_date: '2026-01-01', status: 'activa', sale_price: null, sale_costs: 0, sale_date: null, notes: null } as unknown as Investment
@@ -138,5 +138,20 @@ describe('animales', () => {
   it('ventas individuales', () => {
     const us = units.map((u, i) => i < 2 ? { ...u, status: 'vendida' as const, sale_price: 2_000_000 } : u)
     expect(unitSales(inv, us)).toBe(4_000_000)
+  })
+  it('crías: no reparten la compra y suman a la madre', () => {
+    const blanca = units[0]
+    const us: InvestmentUnit[] = [...units,
+      { ...blanca, id: 'c1', label: 'Tapete', mother_id: 'u0', status: 'vendida', sale_price: 900_000, sale_date: '2026-12-01' },
+      { ...blanca, id: 'c2', label: 'Carmen', mother_id: 'u0' },
+      { ...blanca, id: 'n1', label: 'Nieta', mother_id: 'c2' }]
+    const c = unitCosts(inv, us, [exps[0]], [])
+    expect(c.u0.cost).toBeCloseTo(1_000_000 + 1_000_000 / 13)
+    expect(c.c1.cost).toBeCloseTo(1_000_000 / 13)
+    const o = offspringOf('u0', us, c)
+    expect(o.direct.map(k => k.label)).toEqual(['Tapete', 'Carmen'])
+    expect(o.kids).toHaveLength(3)
+    expect(o.soldCount).toBe(1)
+    expect(o.profit).toBeCloseTo(900_000 - 1_000_000 / 13)
   })
 })

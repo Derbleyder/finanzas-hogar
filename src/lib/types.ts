@@ -29,6 +29,7 @@ export interface RecurringItem {
 export interface InvestmentUnit {
   id: string; investment_id: string; label: string; notes: string | null; status: 'activa' | 'vendida' | 'baja'
   sale_price: number | null; sale_date: string | null; created_by?: string
+  mother_id?: string | null; born_date?: string | null
 }
 export interface ExpenseUnit { expense_id: string; unit_id: string }
 
