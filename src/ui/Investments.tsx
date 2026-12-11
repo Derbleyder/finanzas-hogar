@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Repo } from '../lib/repo'
 import type { Investment, InvType, Snapshot } from '../lib/types'
-import { fmt, investmentStats, pct, todayStr } from '../lib/finance'
+import { fmt, investmentStats, pct, todayStr, unitCosts, unitSales } from '../lib/finance'
 import { parseMoney } from '../lib/ocrParse'
 
 const TYPES: Record<InvType, { label: string; icon: string; fields: [string, string][] }> = {
@@ -37,11 +37,12 @@ export function Investments({ snap, repo, userId, onChange }: { snap: Snapshot; 
       <button className="btn block" style={{ marginTop: 0, marginBottom: 12 }} onClick={() => setCreating(true)}>➕ Nueva inversión</button>
       {list.length === 0 && <p className="muted center">Sin inversiones aquí.</p>}
       {list.map(i => {
-        const s = investmentStats(i, snap.investmentExpenses, today)
+        const s = investmentStats(i, snap.investmentExpenses, today, unitSales(i, snap.investmentUnits))
+        const nUnits = snap.investmentUnits.filter(u => u.investment_id === i.id && u.status === 'activa').length
         return (
           <div className="card" key={i.id}>
             <div className="row" style={{ cursor: 'pointer' }} onClick={() => setOpen(open === i.id ? null : i.id)}>
-              <div><strong>{TYPES[i.type].icon} {i.name}</strong><div className="muted xs">{TYPES[i.type].label} · de {name(i.owner_id)} · {s.days} días{i.status === 'activa' ? ' en inventario' : ''}</div></div>
+              <div><strong>{TYPES[i.type].icon} {i.name}</strong><div className="muted xs">{TYPES[i.type].label} · de {name(i.owner_id)} · {s.days} días{i.status === 'activa' ? ' en inventario' : ''}{nUnits ? ` · ${nUnits} ${i.type === 'ganado' ? 'animales' : 'unidades'}` : ''}</div></div>
               <div className="muted xs">{open === i.id ? '▴' : '▾'}</div>
             </div>
             <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr 1fr', marginTop: 8 }}>
@@ -65,35 +66,100 @@ export function Investments({ snap, repo, userId, onChange }: { snap: Snapshot; 
 function InvDetail({ inv, snap, repo, userId, onChange }: { inv: Investment; snap: Snapshot; repo: Repo; userId: string; onChange: () => void }) {
   const canManage = repo.mode === 'demo' || inv.owner_id === userId || inv.created_by === userId
   const exps = snap.investmentExpenses.filter(e => e.investment_id === inv.id)
+  const units = snap.investmentUnits.filter(u => u.investment_id === inv.id)
+  const activeUnits = units.filter(u => u.status === 'activa')
+  const links = snap.expenseUnits
+  const unitsOf = (expId: string) => links.filter(l => l.expense_id === expId).map(l => units.find(u => u.id === l.unit_id)?.label).filter(Boolean) as string[]
+  const costs = unitCosts(inv, snap.investmentUnits, snap.investmentExpenses, links)
+  const animal = inv.type === 'ganado' ? 'animal' : 'unidad'
   const [concept, setConcept] = useState(''); const [amt, setAmt] = useState(''); const [date, setDate] = useState(todayStr())
-  const [selling, setSelling] = useState(false); const [price, setPrice] = useState(''); const [costs, setCosts] = useState(''); const [sdate, setSdate] = useState(todayStr())
+  const [sel, setSel] = useState<string[]>([])
+  const [selling, setSelling] = useState(false); const [price, setPrice] = useState(''); const [costs2, setCosts] = useState(''); const [sdate, setSdate] = useState(todayStr())
   const [err, setErr] = useState('')
+  const [newUnit, setNewUnit] = useState(''); const [bulk, setBulk] = useState('')
+  const [openUnit, setOpenUnit] = useState<string | null>(null)
+  const [uPrice, setUPrice] = useState(''); const [uDate, setUDate] = useState(todayStr())
+  const toggle = (id: string) => setSel(sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id])
   async function addExp(e: React.FormEvent) {
     e.preventDefault(); setErr('')
-    const n = parseMoney(amt); if (!n || !concept.trim()) return setErr('Escribe concepto y valor')
-    try { await repo.insert('investment_expenses', { investment_id: inv.id, concept: concept.trim().slice(0, 120), amount: n, date }); setConcept(''); setAmt(''); onChange() } catch (e) { setErr((e as Error).message) }
+    const n = amt.trim() === '' || amt.trim() === '0' ? 0 : parseMoney(amt)
+    if (n == null || !concept.trim()) return setErr('Escribe concepto y valor (0 si es solo seguimiento)')
+    try { await repo.addInvestmentExpense(inv.id, date, concept.trim().slice(0, 120), n, sel); setConcept(''); setAmt(''); setSel([]); onChange() } catch (e) { setErr((e as Error).message) }
   }
+  async function addUnits(e: React.FormEvent) {
+    e.preventDefault(); setErr('')
+    try {
+      const count = Number(bulk)
+      if (bulk && count > 0) {
+        if (count > 200) return setErr('Máximo 200 de una vez')
+        const start = units.length + 1
+        for (let k = 0; k < count; k++) await repo.insert('investment_units', { investment_id: inv.id, label: `${newUnit.trim() || (inv.type === 'ganado' ? 'Vaca' : 'Unidad')} ${start + k}`, status: 'activa' })
+      } else if (newUnit.trim()) await repo.insert('investment_units', { investment_id: inv.id, label: newUnit.trim().slice(0, 60), status: 'activa' })
+      else return setErr(`Escribe el nombre o número de arete`)
+      setNewUnit(''); setBulk(''); onChange()
+    } catch (e) { setErr((e as Error).message) }
+  }
+  async function sellUnit(id: string) {
+    setErr(''); const p = parseMoney(uPrice); if (!p) return setErr('Escribe el precio de venta')
+    try { await repo.update('investment_units', { id }, { status: 'vendida', sale_price: p, sale_date: uDate }); setUPrice(''); setOpenUnit(null); onChange() } catch (e) { setErr((e as Error).message) }
+  }
+  async function unitStatus(id: string, status: 'baja' | 'activa') { setErr(''); try { await repo.update('investment_units', { id }, { status, sale_price: null, sale_date: null }); onChange() } catch (e) { setErr((e as Error).message) } }
   async function sell(e: React.FormEvent) {
     e.preventDefault(); setErr('')
     const p = parseMoney(price); if (!p) return setErr('Escribe el precio de venta')
-    try { await repo.update('investments', { id: inv.id }, { status: 'vendida', sale_price: p, sale_costs: parseMoney(costs) ?? 0, sale_date: sdate }); onChange() } catch (e) { setErr((e as Error).message) }
+    try { await repo.update('investments', { id: inv.id }, { status: 'vendida', sale_price: p, sale_costs: parseMoney(costs2) ?? 0, sale_date: sdate }); onChange() } catch (e) { setErr((e as Error).message) }
   }
   async function del() { if (!window.confirm(`¿Eliminar "${inv.name}" y todos sus gastos?`)) return; setErr(''); try { await repo.remove('investments', inv.id); onChange() } catch (e) { setErr((e as Error).message) } }
   return (
     <div style={{ marginTop: 8 }}>
       <div className="muted xs">Compra: {inv.purchase_date} · {fmt(inv.purchase_cost)}{Object.entries(inv.details ?? {}).filter(([, v]) => v).map(([k, v]) => ` · ${k}: ${v}`).join('')}</div>
       {inv.notes && <p className="muted xs">{inv.notes}</p>}
-      <h2 style={{ marginTop: 12 }}>Gastos ({exps.length})</h2>
-      {exps.map(e => <div className="row" key={e.id}><span>{e.concept}<div className="muted xs">{e.date}</div></span><span><strong>{fmt(e.amount)}</strong> {(canManage || e.created_by === userId) && <button className="linkbtn xs" onClick={async () => { setErr(''); try { await repo.remove('investment_expenses', e.id); onChange() } catch (er) { setErr((er as Error).message) } }}>quitar</button>}</span></div>)}
+      <h2 style={{ marginTop: 14 }}>{inv.type === 'ganado' ? '🐄 Animales' : '📦 Unidades'} ({activeUnits.length}{units.length > activeUnits.length ? ` de ${units.length}` : ''})</h2>
+      {units.length === 0 && <p className="muted xs">Opcional: agrega cada {animal} para llevar su historial y venderlos por separado.</p>}
+      {units.map(u => (
+        <div key={u.id} style={{ borderTop: '1px dashed var(--line)', padding: '6px 0' }}>
+          <div className="row" style={{ cursor: 'pointer', padding: 0 }} onClick={() => setOpenUnit(openUnit === u.id ? null : u.id)}>
+            <span style={{ opacity: u.status === 'activa' ? 1 : 0.55 }}>{inv.type === 'ganado' ? '🐮' : '•'} <strong>{u.label}</strong> <span className="muted xs">{u.status === 'vendida' ? `vendida ${fmt(u.sale_price ?? 0)}` : u.status === 'baja' ? 'baja' : `${costs[u.id]?.treatments.length ?? 0} registros`}</span></span>
+            <span className="xs">{fmt(costs[u.id]?.cost ?? 0)} ▾</span>
+          </div>
+          {openUnit === u.id && <div style={{ paddingLeft: 10 }}>
+            {(costs[u.id]?.treatments ?? []).length === 0 && <div className="muted xs">Sin tratamientos propios.</div>}
+            {(costs[u.id]?.treatments ?? []).map(t => <div className="row xs" key={t.id}><span>{t.date} · {t.concept}</span><span>{Number(t.amount) ? fmt(Number(t.amount) / Math.max(1, links.filter(l => l.expense_id === t.id).length)) : 'seguimiento'}</span></div>)}
+            <div className="muted xs">Costo: su parte de la compra y gastos generales + sus tratamientos.</div>
+            {u.status === 'activa' && canManage && <div className="grid2" style={{ marginTop: 6 }}>
+              <input inputMode="decimal" placeholder="Precio de venta" value={uPrice} onChange={e => setUPrice(e.target.value)} />
+              <input type="date" value={uDate} onChange={e => setUDate(e.target.value)} />
+              <button className="btn secondary" onClick={() => sellUnit(u.id)}>Vender {animal}</button>
+              <button className="btn danger" onClick={() => unitStatus(u.id, 'baja')}>Dar de baja</button>
+            </div>}
+            {u.status !== 'activa' && canManage && <button className="linkbtn xs" onClick={() => unitStatus(u.id, 'activa')}>reactivar</button>}
+          </div>}
+        </div>
+      ))}
+      {inv.status === 'activa' && <form onSubmit={addUnits} className="grid2" style={{ marginTop: 6 }}>
+        <input maxLength={60} placeholder={bulk ? 'Prefijo (ej: Vaca)' : 'Nombre o arete (ej: Lucero)'} value={newUnit} onChange={e => setNewUnit(e.target.value)} />
+        <input inputMode="numeric" placeholder="o cantidad (ej: 10)" value={bulk} onChange={e => setBulk(e.target.value.replace(/\D/g, ''))} />
+        <button className="btn secondary" style={{ gridColumn: '1 / -1' }}>➕ Agregar {bulk ? `${bulk} ${inv.type === 'ganado' ? 'animales' : 'unidades'}` : animal}</button>
+      </form>}
+
+      <h2 style={{ marginTop: 14 }}>Gastos y seguimiento ({exps.length})</h2>
+      {exps.map(e => { const who = unitsOf(e.id); return <div className="row" key={e.id}><span>{e.concept}<div className="muted xs">{e.date} · {who.length ? `→ ${who.length > 3 ? `${who.slice(0, 3).join(', ')} y ${who.length - 3} más` : who.join(', ')}` : 'todo el lote'}</div></span><span><strong>{Number(e.amount) ? fmt(e.amount) : 'seguim.'}</strong> {(canManage || e.created_by === userId) && <button className="linkbtn xs" onClick={async () => { setErr(''); try { await repo.remove('investment_expenses', e.id); onChange() } catch (er) { setErr((er as Error).message) } }}>quitar</button>}</span></div> })}
       <form onSubmit={addExp}>
-        <div className="grid2"><input placeholder="Concepto (ej: vacuna, SOAT)" maxLength={120} value={concept} onChange={e => setConcept(e.target.value)} /><input placeholder="Valor" inputMode="decimal" value={amt} onChange={e => setAmt(e.target.value)} /></div>
-        <div className="grid2" style={{ marginTop: 8 }}><input type="date" value={date} onChange={e => setDate(e.target.value)} /><button className="btn secondary">Agregar gasto</button></div>
+        <div className="grid2"><input placeholder="Concepto (ej: vitaminas, vacuna)" maxLength={120} value={concept} onChange={e => setConcept(e.target.value)} /><input placeholder="Valor total (0 = seguimiento)" inputMode="decimal" value={amt} onChange={e => setAmt(e.target.value)} /></div>
+        {activeUnits.length > 0 && <div style={{ marginTop: 8 }}>
+          <div className="muted xs">¿A cuáles se aplicó? {sel.length ? `${sel.length} seleccionad${inv.type === 'ganado' ? 'as' : 'os'} (el valor se reparte entre ellas)` : 'Ninguna marcada = todo el lote'}</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+            <button type="button" className={'chip ' + (sel.length === activeUnits.length ? 'hogar' : 'personal')} style={{ border: 0, padding: '6px 10px', fontSize: 13 }} onClick={() => setSel(sel.length === activeUnits.length ? [] : activeUnits.map(u => u.id))}>{sel.length === activeUnits.length ? '✓ Todas' : 'Todas'}</button>
+            {activeUnits.map(u => <button type="button" key={u.id} className={'chip ' + (sel.includes(u.id) ? 'hogar' : '')} style={{ border: '1px solid var(--line)', padding: '6px 10px', fontSize: 13, background: sel.includes(u.id) ? undefined : '#fff' }} onClick={() => toggle(u.id)}>{sel.includes(u.id) ? '✓ ' : ''}{u.label}</button>)}
+          </div>
+        </div>}
+        <div className="grid2" style={{ marginTop: 8 }}><input type="date" value={date} onChange={e => setDate(e.target.value)} /><button className="btn secondary">Agregar</button></div>
       </form>
       {inv.status === 'activa' && canManage && (!selling
         ? <button className="btn block" onClick={() => setSelling(true)}>💰 Registrar venta</button>
         : <form onSubmit={sell}>
           <label className="f">Precio de venta</label><input inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} />
-          <label className="f">Costos de venta (comisión, 4x1000, retención)</label><input inputMode="decimal" value={costs} onChange={e => setCosts(e.target.value)} />
+          <label className="f">Costos de venta (comisión, 4x1000, retención)</label><input inputMode="decimal" value={costs2} onChange={e => setCosts(e.target.value)} />
           <label className="f">Fecha de venta</label><input type="date" value={sdate} onChange={e => setSdate(e.target.value)} />
           <button className="btn block">Confirmar venta</button>
         </form>)}

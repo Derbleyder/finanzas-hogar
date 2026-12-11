@@ -5,7 +5,7 @@ import { PeriodNav, currentPeriod } from './Period'
 export function Home({ snap, anchor, setAnchor }: { snap: Snapshot; anchor: string; setAnchor: (k: string) => void }) {
   const hist = snap.household.cycle_history ?? []
   const p = currentPeriod(hist, anchor)
-  const s = summarize(p, snap.members, snap.incomeBases, snap.transactions, snap.investmentExpenses, snap.investments)
+  const s = summarize(p, snap.members, snap.incomeBases, snap.transactions, snap.investmentExpenses, snap.investments, snap.investmentUnits)
   const name = (id: string) => snap.members.find(m => m.user_id === id)?.display_name ?? '—'
   const cat = (id: string | null) => snap.categories.find(c => c.id === id)
   const [a, b] = s.members

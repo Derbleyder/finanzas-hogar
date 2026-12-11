@@ -26,6 +26,12 @@ export interface RecurringItem {
   user_id: string; description: string; active: boolean; created_by?: string
 }
 
+export interface InvestmentUnit {
+  id: string; investment_id: string; label: string; notes: string | null; status: 'activa' | 'vendida' | 'baja'
+  sale_price: number | null; sale_date: string | null; created_by?: string
+}
+export interface ExpenseUnit { expense_id: string; unit_id: string }
+
 export interface Snapshot {
   household: Household
   members: Member[]
@@ -35,4 +41,6 @@ export interface Snapshot {
   investments: Investment[]
   investmentExpenses: InvestmentExpense[]
   recurringItems: RecurringItem[]
+  investmentUnits: InvestmentUnit[]
+  expenseUnits: ExpenseUnit[]
 }

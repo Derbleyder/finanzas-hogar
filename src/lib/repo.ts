@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { NewTx, RecurringItem, Snapshot } from './types'
 import { recurringDateIn } from './finance'
 
-export type Table = 'recurring_items' | 'transactions' | 'income_bases' | 'investments' | 'investment_expenses' | 'categories' | 'members' | 'households'
+export type Table = 'investment_units' | 'recurring_items' | 'transactions' | 'income_bases' | 'investments' | 'investment_expenses' | 'categories' | 'members' | 'households'
 export interface User { id: string; email: string }
 
 export interface Repo {
@@ -18,6 +18,7 @@ export interface Repo {
   setCycleStart(day: number): Promise<void>
   rotateJoinCode(): Promise<void>
   applyRecurring(start: string, end: string): Promise<number>
+  addInvestmentExpense(investmentId: string, date: string, concept: string, amount: number, unitIds: string[]): Promise<void>
   insert(table: Table, row: Record<string, unknown>): Promise<string>
   update(table: Table, id: Record<string, unknown>, patch: Record<string, unknown>): Promise<void>
   remove(table: Table, id: string): Promise<void>
@@ -51,14 +52,14 @@ export class SupabaseRepo implements Repo {
     if (!me) return null
     const h = me.household_id
     const q = (t: string, order?: string) => { const r = this.sb.from(t).select('*').eq('household_id', h); return order ? r.order(order, { ascending: false }) : r }
-    const [hh, members, ib, cats, txs, invs, ie, rec] = await Promise.all([
+    const [hh, members, ib, cats, txs, invs, ie, rec, units, eu] = await Promise.all([
       this.sb.from('households').select('*').eq('id', h).single(),
-      q('members'), q('income_bases'), q('categories'), q('transactions', 'date'), q('investments', 'purchase_date'), q('investment_expenses', 'date'), q('recurring_items'),
+      q('members'), q('income_bases'), q('categories'), q('transactions', 'date'), q('investments', 'purchase_date'), q('investment_expenses', 'date'), q('recurring_items'), q('investment_units'), q('investment_expense_units'),
     ])
-    for (const r of [hh, members, ib, cats, txs, invs, ie, rec]) if (r.error) throw new Error(r.error.message)
+    for (const r of [hh, members, ib, cats, txs, invs, ie, rec, units, eu]) if (r.error) throw new Error(r.error.message)
     return {
       household: hh.data, members: members.data!, incomeBases: ib.data!, categories: cats.data!,
-      transactions: txs.data!, investments: invs.data!, investmentExpenses: ie.data!, recurringItems: rec.data!,
+      transactions: txs.data!, investments: invs.data!, investmentExpenses: ie.data!, recurringItems: rec.data!, investmentUnits: units.data!, expenseUnits: eu.data!,
     }
   }
   async createHousehold(name: string, displayName: string) {
@@ -86,6 +87,10 @@ export class SupabaseRepo implements Repo {
     if (error) throw new Error(traducir(error.message))
     return Number(data ?? 0)
   }
+  async addInvestmentExpense(investmentId: string, date: string, concept: string, amount: number, unitIds: string[]) {
+    const { error } = await this.sb.rpc('add_investment_expense', { p_investment: investmentId, p_date: date, p_concept: concept, p_amount: amount, p_units: unitIds })
+    if (error) throw new Error(traducir(error.message))
+  }
   async rotateJoinCode() {
     const { error } = await this.sb.rpc('rotate_join_code')
     if (error) throw new Error(traducir(error.message))
@@ -109,7 +114,7 @@ export class SupabaseRepo implements Repo {
   }
   subscribe(onChange: () => void) {
     const ch = this.sb.channel('cambios')
-    for (const t of ['transactions', 'investments', 'investment_expenses', 'income_bases', 'households', 'members', 'recurring_items']) {
+    for (const t of ['transactions', 'investments', 'investment_expenses', 'income_bases', 'households', 'members', 'recurring_items', 'investment_units', 'investment_expense_units']) {
       ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => onChange())
     }
     ch.subscribe()
@@ -149,7 +154,7 @@ export class DemoRepo implements Repo {
     return {
       household: h as never, members: all('members'), incomeBases: all('income_bases'), categories: all('categories'),
       transactions: byDate('transactions', 'date'), investments: byDate('investments', 'purchase_date'), investmentExpenses: byDate('investment_expenses', 'date'),
-      recurringItems: all('recurring_items'),
+      recurringItems: all('recurring_items'), investmentUnits: all('investment_units'), expenseUnits: all('investment_expense_units'),
     }
   }
   async createHousehold(name: string, displayName: string) {
@@ -188,6 +193,11 @@ export class DemoRepo implements Repo {
     await this.update('households', { id: (h as unknown as { id: string }).id }, { cycle_start_day: day, cycle_history: [...h.cycle_history.filter(c => c.from < from), { day, from }] })
   }
   async rotateJoinCode() {}
+  async addInvestmentExpense(investmentId: string, date: string, concept: string, amount: number, unitIds: string[]) {
+    if (amount < 0) throw new Error('Valor inválido')
+    const id = await this.insert('investment_expenses', { investment_id: investmentId, date, concept, amount, created_by: 'demo-user' })
+    const db = this.db(); db.investment_expense_units = [...(db.investment_expense_units ?? []), ...unitIds.map(u => ({ expense_id: id, unit_id: u }))]; this.save(db)
+  }
   async applyRecurring(start: string, end: string) {
     const db = this.db(); let n = 0
     for (const r of (db.recurring_items ?? []) as unknown as RecurringItem[]) {
@@ -215,7 +225,14 @@ export class DemoRepo implements Repo {
   async remove(table: Table, id: string) {
     const db = this.db()
     db[table] = (db[table] ?? []).filter(r => r.id !== id)
-    if (table === 'investments') db.investment_expenses = (db.investment_expenses ?? []).filter(r => r.investment_id !== id)
+    if (table === 'investments') {
+      const units = new Set((db.investment_units ?? []).filter(r => r.investment_id === id).map(r => r.id))
+      db.investment_expenses = (db.investment_expenses ?? []).filter(r => r.investment_id !== id)
+      db.investment_units = (db.investment_units ?? []).filter(r => r.investment_id !== id)
+      db.investment_expense_units = (db.investment_expense_units ?? []).filter(r => !units.has(r.unit_id))
+    }
+    if (table === 'investment_expenses') db.investment_expense_units = (db.investment_expense_units ?? []).filter(r => r.expense_id !== id)
+    if (table === 'investment_units') db.investment_expense_units = (db.investment_expense_units ?? []).filter(r => r.unit_id !== id)
     this.save(db)
   }
   subscribe(onChange: () => void) { this.listeners.add(onChange); return () => { this.listeners.delete(onChange) } }

@@ -114,3 +114,29 @@ describe('revisión Codex 2: centavos', () => {
     expect(s.members[0].settlement + s.members[1].settlement).toBeCloseTo(0, 2)
   })
 })
+
+import { unitCosts, unitSales } from './finance'
+import type { InvestmentUnit } from './types'
+describe('animales', () => {
+  const inv = { id: 'g', owner_id: A, type: 'ganado', name: 'Lote', details: {}, purchase_cost: 10_000_000, purchase_date: '2026-01-01', status: 'activa', sale_price: null, sale_costs: 0, sale_date: null, notes: null } as unknown as Investment
+  const units: InvestmentUnit[] = Array.from({ length: 10 }, (_, i) => ({ id: 'u' + i, investment_id: 'g', label: 'Vaca ' + (i + 1), notes: null, status: 'activa', sale_price: null, sale_date: null }))
+  const exps = [
+    { id: 'e1', investment_id: 'g', date: '2026-02-01', concept: 'Pasto', amount: 1_000_000 },
+    { id: 'e2', investment_id: 'g', date: '2026-02-02', concept: 'Vitamina', amount: 50_000 },
+    { id: 'e3', investment_id: 'g', date: '2026-02-03', concept: 'Vacuna', amount: 90_000 },
+  ]
+  const links = [{ expense_id: 'e2', unit_id: 'u0' }, ...['u1', 'u2', 'u3'].map(u => ({ expense_id: 'e3', unit_id: u }))]
+  it('una vaca vitaminada y varias vacunadas', () => {
+    const c = unitCosts(inv, units, exps, links)
+    expect(c.u0.cost).toBe(1_100_000 + 50_000)
+    expect(c.u1.cost).toBe(1_100_000 + 30_000)
+    expect(c.u9.cost).toBe(1_100_000)
+    expect(c.u0.treatments.map(t => t.concept)).toEqual(['Vitamina'])
+    const total = Object.values(c).reduce((a, x) => a + x.cost, 0)
+    expect(total).toBeCloseTo(10_000_000 + 1_140_000)
+  })
+  it('ventas individuales', () => {
+    const us = units.map((u, i) => i < 2 ? { ...u, status: 'vendida' as const, sale_price: 2_000_000 } : u)
+    expect(unitSales(inv, us)).toBe(4_000_000)
+  })
+})

@@ -1,4 +1,4 @@
-import type { IncomeBase, Investment, InvestmentExpense, Member, Transaction } from './types'
+import type { ExpenseUnit, IncomeBase, Investment, InvestmentExpense, InvestmentUnit, Member, Transaction } from './types'
 
 // ---------- Fechas (siempre como 'YYYY-MM-DD', sin zonas horarias) ----------
 export const pad = (n: number) => String(n).padStart(2, '0')
@@ -101,7 +101,7 @@ export interface PeriodSummary {
   byCategory: { category_id: string | null; total: number }[]
 }
 
-export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs: Transaction[], invExp: InvestmentExpense[], investments: Investment[]): PeriodSummary {
+export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs: Transaction[], invExp: InvestmentExpense[], investments: Investment[], units: InvestmentUnit[] = []): PeriodSummary {
   const sh = shares(members, bases, p)
   const t = txs.filter(x => inPeriod(x.date, p))
   const hogar = t.filter(x => x.kind === 'gasto' && x.scope === 'hogar')
@@ -124,6 +124,7 @@ export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs
     const investmentsSpent = invExp.filter(e => inPeriod(e.date, p) && owner.get(e.investment_id) === m.user_id).reduce((a, e) => a + Number(e.amount), 0)
       + investments.filter(i => i.owner_id === m.user_id && inPeriod(i.purchase_date, p)).reduce((a, i) => a + Number(i.purchase_cost), 0)
       - investments.filter(i => i.owner_id === m.user_id && i.status === 'vendida' && i.sale_date && inPeriod(i.sale_date, p)).reduce((a, i) => a + Number(i.sale_price ?? 0) - Number(i.sale_costs), 0)
+      - units.filter(u => u.status === 'vendida' && u.sale_date && inPeriod(u.sale_date, p) && owner.get(u.investment_id) === m.user_id).reduce((a, u) => a + Number(u.sale_price ?? 0), 0)
     const hogarDue = dues[m.user_id] / 100
     return {
       user_id: m.user_id, name: m.display_name, share: sh[m.user_id], income, personal, hogarPaid, hogarDue,
@@ -173,17 +174,38 @@ export function payDatesIn(m: Member, p: Period): string[] {
 // ---------- Inversiones ----------
 export interface InvestmentStats { expenses: number; totalCost: number; days: number; profit: number | null; roi: number | null; monthlyRoi: number | null }
 export function daysBetween(a: string, b: string) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000) }
-export function investmentStats(inv: Investment, exps: InvestmentExpense[], today: string): InvestmentStats {
+export function investmentStats(inv: Investment, exps: InvestmentExpense[], today: string, partialSales = 0): InvestmentStats {
   const expenses = exps.filter(e => e.investment_id === inv.id).reduce((a, e) => a + Number(e.amount), 0)
   const totalCost = Number(inv.purchase_cost) + expenses
   const end = inv.status === 'vendida' && inv.sale_date ? inv.sale_date : today
   const days = Math.max(0, daysBetween(inv.purchase_date, end))
   if (inv.status !== 'vendida' || inv.sale_price == null) return { expenses, totalCost, days, profit: null, roi: null, monthlyRoi: null }
-  const profit = Number(inv.sale_price) - Number(inv.sale_costs) - totalCost
+  const profit = Number(inv.sale_price) + partialSales - Number(inv.sale_costs) - totalCost
   const roi = totalCost > 0 ? profit / totalCost : null
   const monthlyRoi = roi != null && days > 0 ? Math.pow(1 + roi, 30 / days) - 1 : null
   return { expenses, totalCost, days, profit, roi, monthlyRoi }
 }
+
+/** Costo de cada animal: su parte de la compra y de los gastos generales del lote + los tratamientos que se le aplicaron (repartidos entre los animales marcados). */
+export function unitCosts(inv: Investment, units: InvestmentUnit[], exps: InvestmentExpense[], links: ExpenseUnit[]) {
+  const mine = units.filter(u => u.investment_id === inv.id)
+  const n = mine.length || 1
+  const invExps = exps.filter(e => e.investment_id === inv.id)
+  const byExp = new Map<string, string[]>()
+  for (const l of links) if (invExps.some(e => e.id === l.expense_id)) byExp.set(l.expense_id, [...(byExp.get(l.expense_id) ?? []), l.unit_id])
+  const general = invExps.filter(e => !byExp.has(e.id)).reduce((a, e) => a + Number(e.amount), 0)
+  const base = (Number(inv.purchase_cost) + general) / n
+  const out: Record<string, { cost: number; treatments: InvestmentExpense[] }> = {}
+  for (const u of mine) out[u.id] = { cost: base, treatments: [] }
+  for (const e of invExps) {
+    const us = byExp.get(e.id); if (!us) continue
+    for (const u of us) if (out[u]) { out[u].cost += Number(e.amount) / us.length; out[u].treatments.push(e) }
+  }
+  return out
+}
+/** Ingresos por ventas individuales de animales. */
+export const unitSales = (inv: Investment, units: InvestmentUnit[]) =>
+  units.filter(u => u.investment_id === inv.id && u.status === 'vendida').reduce((a, u) => a + Number(u.sale_price ?? 0), 0)
 
 export const fmt = (n: number) => '$' + Math.round(n).toLocaleString('es-CO')
 export const pct = (n: number) => (n * 100).toFixed(1).replace('.0', '') + '%'
