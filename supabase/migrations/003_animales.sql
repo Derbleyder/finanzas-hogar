@@ -14,7 +14,7 @@ create table if not exists public.investment_units (
   check (status <> 'vendida' or (sale_price is not null and sale_date is not null))
 );
 create index if not exists inv_units_inv on public.investment_units(investment_id);
--- Crías: cada cría es un animal independiente pero guarda quién es su madre
+-- Crías: cada cría es un animal independiente (en el mismo lote o como inversión aparte) pero guarda quién es su madre
 alter table public.investment_units add column if not exists mother_id uuid references public.investment_units(id) on delete set null;
 alter table public.investment_units add column if not exists born_date date;
 create index if not exists inv_units_mother on public.investment_units(mother_id);
@@ -44,7 +44,7 @@ begin
       raise exception 'Inversión inválida';
     end if;
     if new.mother_id is not null and (new.mother_id = new.id or not exists(
-         select 1 from public.investment_units m where m.id = new.mother_id and m.investment_id = new.investment_id
+         select 1 from public.investment_units m where m.id = new.mother_id
            and m.household_id = new.household_id and m.mother_id is distinct from new.id)) then
       raise exception 'Madre inválida';
     end if;
@@ -102,6 +102,29 @@ begin
 end $$;
 revoke all on function public.add_investment_expense(uuid, date, text, numeric, uuid[]) from public, anon;
 grant execute on function public.add_investment_expense(uuid, date, text, numeric, uuid[]) to authenticated;
+
+-- Registrar una cría como inversión nueva, atada a su madre (todo o nada).
+-- p_mother: animal madre; o p_mother_inv: inversión de ganado de una sola vaca aún sin animales (se crea su ficha).
+create or replace function public.add_cria(p_name text, p_born date, p_cost numeric, p_owner uuid, p_notes text, p_mother uuid default null, p_mother_inv uuid default null)
+returns uuid language plpgsql security invoker set search_path = public as $$
+declare inv uuid; m uuid := p_mother; mname text;
+begin
+  if m is null then
+    select name into mname from public.investments where id = p_mother_inv and type = 'ganado';
+    if mname is null then raise exception 'Madre inválida'; end if;
+    select id into m from public.investment_units where investment_id = p_mother_inv order by created_at limit 1;
+    if m is null then
+      insert into public.investment_units(investment_id, label) values (p_mother_inv, left(mname, 60)) returning id into m;
+    end if;
+  end if;
+  insert into public.investments(type, name, purchase_cost, purchase_date, owner_id, details, notes, status, sale_costs)
+    values ('ganado', p_name, coalesce(p_cost, 0), p_born, p_owner, jsonb_build_object('origen', 'cría'), p_notes, 'activa', 0)
+    returning id into inv;
+  insert into public.investment_units(investment_id, label, mother_id, born_date) values (inv, left(p_name, 60), m, p_born);
+  return inv;
+end $$;
+revoke all on function public.add_cria(text, date, numeric, uuid, text, uuid, uuid) from public, anon;
+grant execute on function public.add_cria(text, date, numeric, uuid, text, uuid, uuid) to authenticated;
 
 do $$ begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then

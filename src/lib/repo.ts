@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { NewTx, RecurringItem, Snapshot } from './types'
+import type { NewCria, NewTx, RecurringItem, Snapshot } from './types'
 import { recurringDateIn } from './finance'
 
 export type Table = 'investment_units' | 'recurring_items' | 'transactions' | 'income_bases' | 'investments' | 'investment_expenses' | 'categories' | 'members' | 'households'
@@ -19,6 +19,7 @@ export interface Repo {
   rotateJoinCode(): Promise<void>
   applyRecurring(start: string, end: string): Promise<number>
   addInvestmentExpense(investmentId: string, date: string, concept: string, amount: number, unitIds: string[]): Promise<void>
+  addCria(c: NewCria): Promise<string>
   insert(table: Table, row: Record<string, unknown>): Promise<string>
   update(table: Table, id: Record<string, unknown>, patch: Record<string, unknown>): Promise<void>
   remove(table: Table, id: string): Promise<void>
@@ -90,6 +91,11 @@ export class SupabaseRepo implements Repo {
   async addInvestmentExpense(investmentId: string, date: string, concept: string, amount: number, unitIds: string[]) {
     const { error } = await this.sb.rpc('add_investment_expense', { p_investment: investmentId, p_date: date, p_concept: concept, p_amount: amount, p_units: unitIds })
     if (error) throw new Error(traducir(error.message))
+  }
+  async addCria(c: NewCria) {
+    const { data, error } = await this.sb.rpc('add_cria', { p_name: c.name, p_born: c.born, p_cost: c.cost, p_owner: c.owner, p_notes: c.notes, p_mother: c.motherUnit, p_mother_inv: c.motherInv })
+    if (error) throw new Error(traducir(error.message))
+    return data as string
   }
   async rotateJoinCode() {
     const { error } = await this.sb.rpc('rotate_join_code')
@@ -197,6 +203,18 @@ export class DemoRepo implements Repo {
     if (amount < 0) throw new Error('Valor inválido')
     const id = await this.insert('investment_expenses', { investment_id: investmentId, date, concept, amount, created_by: 'demo-user' })
     const db = this.db(); db.investment_expense_units = [...(db.investment_expense_units ?? []), ...unitIds.map(u => ({ expense_id: id, unit_id: u }))]; this.save(db)
+  }
+  async addCria(c: NewCria) {
+    let m = c.motherUnit
+    if (!m) {
+      const mi = (this.db().investments ?? []).find(i => i.id === c.motherInv && i.type === 'ganado') as { name: string } | undefined
+      if (!mi) throw new Error('Madre inválida')
+      m = ((this.db().investment_units ?? []).find(u => u.investment_id === c.motherInv) as { id: string } | undefined)?.id
+        ?? await this.insert('investment_units', { investment_id: c.motherInv, label: mi.name.slice(0, 60), status: 'activa', created_by: 'demo-user' })
+    }
+    const inv = await this.insert('investments', { type: 'ganado', name: c.name, purchase_cost: c.cost, purchase_date: c.born, owner_id: c.owner, details: { origen: 'cría' }, notes: c.notes, status: 'activa', sale_costs: 0, created_by: 'demo-user' })
+    await this.insert('investment_units', { investment_id: inv, label: c.name.slice(0, 60), status: 'activa', mother_id: m, born_date: c.born, created_by: 'demo-user' })
+    return inv
   }
   async applyRecurring(start: string, end: string) {
     const db = this.db(); let n = 0

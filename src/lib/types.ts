@@ -45,3 +45,5 @@ export interface Snapshot {
   investmentUnits: InvestmentUnit[]
   expenseUnits: ExpenseUnit[]
 }
+
+export interface NewCria { name: string; born: string; cost: number; owner: string; notes: string | null; motherUnit: string | null; motherInv: string | null }

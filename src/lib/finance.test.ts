@@ -148,10 +148,17 @@ describe('animales', () => {
     const c = unitCosts(inv, us, [exps[0]], [])
     expect(c.u0.cost).toBeCloseTo(1_000_000 + 1_000_000 / 13)
     expect(c.c1.cost).toBeCloseTo(1_000_000 / 13)
-    const o = offspringOf('u0', us, c)
+    const o = offspringOf('u0', us, k => k.status === 'vendida' ? Number(k.sale_price) - c[k.id].cost : null)
     expect(o.direct.map(k => k.label)).toEqual(['Tapete', 'Carmen'])
     expect(o.kids).toHaveLength(3)
     expect(o.soldCount).toBe(1)
     expect(o.profit).toBeCloseTo(900_000 - 1_000_000 / 13)
+    expect(o.alive).toBe(2)
+  })
+  it('cría registrada como inversión aparte carga su costo de parto', () => {
+    const cria = { ...inv, id: 'g2', purchase_cost: 150_000 }
+    const us: InvestmentUnit[] = [...units, { ...units[0], id: 'k', investment_id: 'g2', label: 'Tapete', mother_id: 'u0' }]
+    expect(unitCosts(cria, us, [], []).k.cost).toBe(150_000)
+    expect(unitCosts(inv, us, [], []).u0.cost).toBe(1_000_000)
   })
 })

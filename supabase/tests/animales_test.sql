@@ -62,4 +62,20 @@ do $$ begin
   perform pg_temp.expect_error(format($q$ insert into public.investment_units(investment_id,label,mother_id) values (%L,'Y',%L) $q$, current_setting('t.otro'), current_setting('t.madre')), 'madre ajena');
 end $$;
 reset role;
+-- cría como inversión aparte, atada a una madre de otro lote
+select pg_temp.as_user('22222222-2222-2222-2222-222222222222');
+do $$ declare inv uuid; begin
+  inv := public.add_cria('Lucerito', '2026-12-01', 120000, '22222222-2222-2222-2222-222222222222', null, current_setting('t.madre')::uuid);
+  if (select purchase_cost from public.investments where id = inv) <> 120000 then raise exception 'FALLO: costo de parto'; end if;
+  if (select mother_id::text from public.investment_units where investment_id = inv) <> current_setting('t.madre') then raise exception 'FALLO: relación madre'; end if;
+  perform pg_temp.expect_error($q$ select public.add_cria('X','2026-12-01',0,'22222222-2222-2222-2222-222222222222',null,null,null) $q$, 'cría sin madre');
+end $$;
+reset role;
+select pg_temp.as_user('55555555-5555-5555-5555-555555555555');
+do $$ begin
+  perform pg_temp.expect_error(format($q$ select public.add_cria('Y','2026-12-01',0,'55555555-5555-5555-5555-555555555555',null,%L) $q$, current_setting('t.madre')), 'cría con madre ajena');
+  perform pg_temp.expect_error(format($q$ select public.add_cria('Y','2026-12-01',0,'55555555-5555-5555-5555-555555555555',null,null,%L) $q$, current_setting('t.lote')), 'cría con inversión madre ajena');
+end $$;
+reset role;
+do $$ begin if exists(select 1 from public.investments where name = 'Y') then raise exception 'FALLO: cría a medias'; end if; end $$;
 \echo 'PRUEBAS DE ANIMALES PASARON'
