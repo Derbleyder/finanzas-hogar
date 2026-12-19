@@ -73,3 +73,49 @@ describe('descuentos del desprendible', () => {
   })
 })
 
+
+describe('desprendible real con columna de cantidad (PDF)', () => {
+  const txt = `COMPROBANTE DE NÓMINA
+COMPAÑÍA EMPRESA SAS PERIODO DE LIQUIDACIÓN
+NIT 900000000-1 01/12/2026 31/12/2026
+SALARIO BÁSICO: DIVISIÓN DE PERSONAL: MÉTODO RETEFUENTE: %
+7,777,000.00 BOGOTÁ - Cundinamarca 2 1.92
+DEVENGOS
+CÓDIGO DETALLE CONCEPTO CANTIDAD VALOR
+1M45 Bono no salarial únicaVez 0.00 1,296,167.00
+1M79 Hora Extra Diurna. MesA. 21.00 972,125.00
+1M80 Hora Extra Nocturna MesA 10.50 680,487.00
+1M81 Hora Extra Diur Fes.MesA 3.00 238,865.00
+1M82 Hora Extra Noct.Fest.MesA 9.50 932,314.00
+M010 Sueldo Básico 24.00 6,221,600.00
+M400 Vacaciones Disfrutadas 6.00 1,555,400.00
+M460 Prima Legal de Servicio 15.00 4,653,547.00
+TOTAL DEVENGOS 16,550,505.00
+DEDUCCIONES
+CÓDIGO DETALLE CONCEPTO CANTIDAD VALOR
+2T09 Serv. Claro fijo 0.00 8,400.00
+2T21 Ahorro perman-Apor.Foncel 0.00 2,288,205.00
+2T49 Desc.Med.Prepag.Medisánit 0.00 179,486.00
+T000 Descuento Salud 30.00 434,427.00
+T010 Descuento Pensión 30.00 434,427.00
+T020 Descuento Solidaridad 30.00 108,607.00
+T050 Retención en la Fuente 1.92 224,000.00
+TOTAL DEDUCCIONES 3,677,552.00
+NETO A PAGAR 12,872,953.00`
+  const r = parseDocument(txt)
+  it('básico al hogar, extras aparte y fecha fin de periodo', () => {
+    expect(r.amount).toBe(7777000); expect(r.scope).toBe('hogar'); expect(r.extras).toBe(8773505)
+    expect(r.net).toBe(12872953); expect(r.date).toBe('2026-12-31')
+  })
+  it('descuentos sin mezclar la columna de cantidad', () => {
+    const d = r.deductions!
+    expect(d.reduce((a, x) => a + x.amount, 0)).toBe(3677552)
+    expect(d.find(x => x.label === 'Retención en la fuente')!.amount).toBe(224000)
+    expect(d.find(x => x.label === 'Fondo de solidaridad')!.categoryName).toBe('Pensión')
+    expect(d.find(x => x.label === 'Medicina prepagada')!.categoryName).toBe('Seguridad social')
+    expect(d.find(x => x.label === 'Serv. Claro fijo')).toBeTruthy()
+  })
+  it('separador de miles con espacio sigue funcionando', () => {
+    expect(parseDocument('Desprendible\nSalario básico 2 000 000\nNeto a pagar 1 840 000').amount).toBe(2000000)
+  })
+})

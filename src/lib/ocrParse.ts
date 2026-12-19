@@ -33,7 +33,8 @@ export function parseMoney(raw: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null
 }
 
-const MONEY = /\$?\s*\d{1,3}(?:[.,\s]\d{3})+(?:[.,]\d{1,2})?|\$?\s*\d{4,}(?:[.,]\d{1,2})?/g
+// El separador de miles debe ser el mismo en todo el número: así \"10.50 680,487.00\" (cantidad + valor) no se une en 50.680.487
+const MONEY = /\$?\s*\d{1,3}([., ])\d{3}(?:\1\d{3})*(?:[.,]\d{1,2})?(?![\d.,]?\d)|\$?\s*\d{4,}(?:[.,]\d{1,2})?(?![\d.,]?\d)/g
 
 function moneyInLine(line: string): number | null {
   const all = line.match(MONEY)
@@ -85,14 +86,14 @@ const BILL_HINTS: [RegExp, string][] = [
 
 const DEDUCCIONES: [RegExp, string, string][] = [
   [/\b(salud|eps)\b/, 'Salud (EPS)', 'Seguridad social'],
-  [/fondo\s*de\s*solidaridad|solidaridad\s*pensional/, 'Fondo de solidaridad', 'Pensión'],
+  [/solidaridad/, 'Fondo de solidaridad', 'Pensión'],
   [/\b(pension|afp)\b/, 'Pensión', 'Pensión'],
   [/retencion|rete\s*fuente|retefuente/, 'Retención en la fuente', 'Otros'],
   [/prestamo|libranza|credito/, 'Préstamo / libranza', 'Otros'],
   [/cooperativa|fondo\s*de\s*empleados/, 'Fondo de empleados', 'Ahorro'],
   [/aporte\s*voluntario|ahorro|afc/, 'Ahorro voluntario', 'Ahorro'],
   [/embargo/, 'Embargo', 'Otros'],
-  [/medicina\s*prepagada|prepagada/, 'Medicina prepagada', 'Seguridad social'],
+  [/medicina\s*prepagada|prepag|medisanit|colsanitas|sura\s*prepag/, 'Medicina prepagada', 'Seguridad social'],
   [/poliza|seguro/, 'Seguro', 'Seguros'],
   [/educacion|universidad|colegio|matricula|auxilio\s*educativo/, 'Educación', 'Educación'],
 ]
@@ -109,17 +110,31 @@ function findDeductions(lines: string[]) {
     // Si el desprendible tiene sección de deducciones, solo se toma lo de esa sección (un "auxilio educativo" devengado no es descuento)
     if (start >= 0 ? !inBlock : !m) return
     const amount = moneyInLine(lines[i]); if (amount == null) return
-    out.push({ label: m ? m[1] : lines[i].replace(/[$\d.,%\s]+$/, '').trim().slice(0, 60) || 'Descuento', amount, categoryName: m ? m[2] : 'Otros' })
+    out.push({ label: m ? m[1] : lines[i].replace(/[$\d.,%\s]+$/, '').replace(/^(?=\S*\d)[A-Z0-9]{3,6}\s+/, '').trim().slice(0, 60) || 'Descuento', amount, categoryName: m ? m[2] : 'Otros' })
   })
   return out
 }
 
+/** Fin del periodo de liquidación (segunda fecha del renglón de periodo, o del siguiente), o null. */
+function periodEnd(lines: string[]): string | null {
+  for (let i = 0; i < lines.length; i++) {
+    if (!/periodo/.test(norm(lines[i]))) continue
+    for (const l of [lines[i], lines[i + 1] ?? '']) {
+      const ds = [...l.matchAll(/\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}/g)].map(m => findDate(m[0])).filter(Boolean) as string[]
+      if (ds.length >= 2) return ds[1]
+    }
+  }
+  return null
+}
+
 /** Días del periodo de pago ("Periodo: 16/11/2026 al 30/11/2026"), o null. */
 function periodDays(lines: string[]): number | null {
-  for (const l of lines) {
-    if (!/periodo|del\s.+\sal\s/.test(norm(l))) continue
-    const ds = [...l.matchAll(/\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}/g)].map(m => findDate(m[0])).filter(Boolean) as string[]
-    if (ds.length >= 2) return Math.round((Date.parse(ds[1]) - Date.parse(ds[0])) / 864e5) + 1
+  for (let i = 0; i < lines.length; i++) {
+    if (!/periodo|del\s.+\sal\s/.test(norm(lines[i]))) continue
+    for (const l of [lines[i], lines[i + 1] ?? '']) {
+      const ds = [...l.matchAll(/\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}/g)].map(m => findDate(m[0])).filter(Boolean) as string[]
+      if (ds.length >= 2) return Math.round((Date.parse(ds[1]) - Date.parse(ds[0])) / 864e5) + 1
+    }
   }
   return null
 }
@@ -133,7 +148,7 @@ export function parseDocument(text: string): OcrSuggestion {
     // Preferir la fecha de pago o el final del periodo ("del 16/11 al 30/11")
     const payLine = lines.find(l => /fecha\s*de\s*pago/.test(norm(l)))
     const alMatch = norm(text).match(/\bal\s+(\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}[-/.]\d{1,2}[-/.]\d{1,2})/)
-    date = (payLine && findDate(payLine)) || (alMatch && findDate(alMatch[1])) || date
+    date = (payLine && findDate(payLine)) || (alMatch && findDate(alMatch[1])) || periodEnd(lines) || date
     const net = findAmount(lines, [/neto\s*a\s*pagar/, /total\s*a\s*pagar/, /neto\s*pagado/, /valor\s*neto/, /\bneto\b/, /total\s*devengado/])
     const basic = findAmount(lines, [/(salario|sueldo)\s*basico/, /basico/, /(salario|sueldo)\b/])
     // Lo devengado como sueldo en ESTE pago (ej. "Sueldo quincena 3.500.000"), sin extras, bonos, recargos ni auxilios
@@ -142,7 +157,7 @@ export function parseDocument(text: string): OcrSuggestion {
     const days = periodDays(lines)
     const base = earned ?? (basic != null && days != null && days <= 16 ? Math.round(basic / 2) : basic)
     // Lo demás devengado (primas, comisiones, horas extra, bonos…) va aparte como ingreso personal
-    const totalDev = findAmount(lines, [/total\s*devengad/, /total\s*ingresos/])
+    const totalDev = findAmount(lines, [/total\s*deveng/, /total\s*ingresos/])
     let extras: number | null = null
     if (base != null && totalDev != null && totalDev > base) extras = Math.round(totalDev - base)
     else if (base != null) {
