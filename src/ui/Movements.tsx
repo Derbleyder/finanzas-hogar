@@ -4,10 +4,13 @@ import type { Snapshot } from '../lib/types'
 import { fmt, inPeriod } from '../lib/finance'
 import { PeriodNav, currentPeriod } from './Period'
 import { FixedSheet } from './Fixed'
+import { TxForm } from './TxForm'
+import type { Transaction } from '../lib/types'
 
 export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: { snap: Snapshot; repo: Repo; userId: string; anchor: string; setAnchor: (k: string) => void; onChange: () => void }) {
   const [err, setErr] = useState('')
   const [fixed, setFixed] = useState(false)
+  const [editing, setEditing] = useState<Transaction | null>(null)
   // Una página para el hogar (gastos compartidos) y una por persona (sus ingresos y gastos personales)
   const people = [...snap.members].sort((a, b) => (a.user_id === userId ? -1 : b.user_id === userId ? 1 : 0))
   const [view, setView] = useState<string>('hogar')
@@ -29,6 +32,7 @@ export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: {
       <PeriodNav period={p} history={hist} set={setAnchor} />
       {err && <div className="err">{err}</div>}
       <button className="btn secondary block" style={{ marginTop: 0, marginBottom: 12 }} onClick={() => setFixed(true)}>📌 Fijos de cada mes ({snap.recurringItems.filter(i => i.active).length})</button>
+      {editing && <TxForm snap={snap} repo={repo} userId={userId} editing={editing} onClose={() => setEditing(null)} onSaved={onChange} />}
       {fixed && <FixedSheet snap={snap} repo={repo} userId={userId} onClose={() => setFixed(false)} onChange={onChange} />}
       <div className="seg" style={{ marginBottom: 12 }}>
         <button className={view === 'hogar' ? 'on' : ''} onClick={() => setView('hogar')}>🏠 Hogar</button>
@@ -52,7 +56,9 @@ export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: {
             </div>
             <div className="center">
               <strong className={t.kind === 'ingreso' ? 'pos' : ''}>{t.kind === 'ingreso' ? '+' : '−'}{fmt(t.amount)}</strong>
-              {(!t.created_by || t.created_by === userId) && <div><button className="linkbtn xs" onClick={() => del(t.id)}>eliminar</button></div>}
+              {(!t.created_by || t.created_by === userId)
+                ? <div className="xs" style={{ whiteSpace: 'nowrap' }}><button className="linkbtn xs" onClick={() => setEditing(t)}>editar</button> · <button className="linkbtn xs" onClick={() => del(t.id)}>eliminar</button></div>
+                : <div className="muted xs">lo registró {name(t.created_by)}</div>}
             </div>
           </div>
         ))}

@@ -1,17 +1,17 @@
 import { useRef, useState } from 'react'
 import type { Repo } from '../lib/repo'
-import type { Kind, Scope, Snapshot } from '../lib/types'
+import type { Kind, Scope, Snapshot, Transaction } from '../lib/types'
 import { basicIncomeAt, fmt, periodAt, shares, todayStr } from '../lib/finance'
 import { matchCategory, parseDocument, parseMoney } from '../lib/ocrParse'
 
-export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapshot; repo: Repo; userId: string; onClose: () => void; onSaved: () => void }) {
-  const [kind, setKind] = useState<Kind>('gasto')
-  const [scope, setScope] = useState<Scope>('hogar')
-  const [catId, setCatId] = useState('')
-  const [amount, setAmount] = useState('')
-  const [date, setDate] = useState(todayStr())
-  const [who, setWho] = useState(userId)
-  const [desc, setDesc] = useState('')
+export function TxForm({ snap, repo, userId, onClose, onSaved, editing }: { snap: Snapshot; repo: Repo; userId: string; onClose: () => void; onSaved: () => void; editing?: Transaction }) {
+  const [kind, setKind] = useState<Kind>(editing?.kind ?? 'gasto')
+  const [scope, setScope] = useState<Scope>(editing?.scope ?? 'hogar')
+  const [catId, setCatId] = useState(editing?.category_id ?? '')
+  const [amount, setAmount] = useState(editing ? String(Math.round(Number(editing.amount))) : '')
+  const [date, setDate] = useState(editing?.date ?? todayStr())
+  const [who, setWho] = useState(editing?.user_id ?? userId)
+  const [desc, setDesc] = useState(editing?.description ?? '')
   const [basic, setBasic] = useState('')
   const [updBasic, setUpdBasic] = useState(false)
   const [err, setErr] = useState(''); const [info, setInfo] = useState(''); const [busy, setBusy] = useState(false)
@@ -64,6 +64,13 @@ export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapsho
     if (kind === 'ingreso' && updBasic && (!b || b <= 0)) return setErr('Escribe el ingreso básico o desmarca la casilla')
     if (kind === 'ingreso' && who !== userId) return setErr('Cada uno registra sus propios ingresos')
     setBusy(true)
+    if (editing) {
+      try {
+        await repo.update('transactions', { id: editing.id }, { kind, scope: kind === 'ingreso' ? 'personal' : scope, category_id: catId || null, amount: n, date, user_id: who, description: desc.trim().slice(0, 200) || null })
+        onSaved(); onClose()
+      } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+      return
+    }
     try {
       await repo.addTransaction({
         kind, scope: kind === 'ingreso' ? 'personal' : scope, category_id: catId || null, amount: n, date,
@@ -98,8 +105,8 @@ export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapsho
   return (
     <div className="sheet-bg" onClick={onClose}>
       <form className="sheet" onClick={e => e.stopPropagation()} onSubmit={save}>
-        <div className="row"><h3>Nuevo movimiento</h3><button type="button" className="linkbtn" onClick={onClose}>Cerrar</button></div>
-        {ocr != null
+        <div className="row"><h3>{editing ? 'Editar movimiento' : 'Nuevo movimiento'}</h3><button type="button" className="linkbtn" onClick={onClose}>Cerrar</button></div>
+        {editing ? null : ocr != null
           ? <div className="ok center">Leyendo documento… {Math.round(ocr * 100)}%</div>
           : <><div className="muted xs" style={{ marginTop: 4 }}>Leer desprendible o factura:</div>
             <div className="grid2" style={{ marginTop: 4 }}>
@@ -127,7 +134,7 @@ export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapsho
         <label className="f">{kind === 'gasto' ? '¿Quién pagó?' : '¿Quién lo recibió?'}</label>
         <select value={who} onChange={e => setWho(e.target.value)}>{snap.members.map(m => <option key={m.user_id} value={m.user_id}>{m.display_name}</option>)}</select>
         <label className="f">Descripción (opcional)</label><input maxLength={200} value={desc} onChange={e => setDesc(e.target.value)} />
-        {kind === 'ingreso' && <>
+        {kind === 'ingreso' && !editing && <>
           <label className="f"><input type="checkbox" style={{ width: 'auto', marginRight: 6 }} checked={updBasic} onChange={e => setUpdBasic(e.target.checked)} />Actualizar ingreso básico (cambia el reparto del hogar desde esta fecha)</label>
           {updBasic && <input inputMode="decimal" value={basic} onChange={e => setBasic(e.target.value)} placeholder="Salario básico" />}
         </>}
