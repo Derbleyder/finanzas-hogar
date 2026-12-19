@@ -58,7 +58,7 @@ export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: {
             <button type="button" className="grp" onClick={() => toggle(k)} aria-expanded={isOpen}>
               <span className="ic">{g.icon}</span>
               <span className="body"><strong>{g.name}</strong><span className="muted xs"> · {g.items.length} {g.items.length === 1 ? 'movimiento' : 'movimientos'}</span></span>
-              <strong className={g.kind === 'ingreso' ? 'pos' : ''}>{g.kind === 'ingreso' ? '+' : '−'}{fmt(g.total)}</strong>
+              <strong className={g.kind === 'ingreso' ? 'pos' : 'neg'}>{g.kind === 'ingreso' ? '+' : '−'}{fmt(g.total)}</strong>
               <span className="muted">{isOpen ? '▾' : '▸'}</span>
             </button>
             {isOpen && <div className="grp-items">{g.items.map(t => (
@@ -69,7 +69,7 @@ export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: {
               <div className="muted xs">{t.date} · {t.kind === 'ingreso' ? 'Recibió' : 'Pagó'} {name(t.user_id)} · <span className={'chip ' + (t.kind === 'ingreso' ? 'ingreso' : t.scope)}>{t.kind === 'ingreso' ? (t.scope === 'hogar' ? 'Nómina' : 'Ingreso extra') : t.scope === 'hogar' ? 'Hogar' : 'Personal'}</span></div>
             </div>
             <div className="center">
-              <strong className={t.kind === 'ingreso' ? 'pos' : ''}>{t.kind === 'ingreso' ? '+' : '−'}{fmt(t.amount)}</strong>
+              <strong className={t.kind === 'ingreso' ? 'pos' : 'neg'}>{t.kind === 'ingreso' ? '+' : '−'}{fmt(t.amount)}</strong>
               {(!t.created_by || t.created_by === userId)
                 ? <div className="xs" style={{ whiteSpace: 'nowrap' }}><button className="linkbtn xs" onClick={() => setEditing(t)}>editar</button> · <button className="linkbtn xs" onClick={() => del(t.id)}>eliminar</button></div>
                 : <div className="muted xs">lo registró {name(t.created_by)}</div>}
