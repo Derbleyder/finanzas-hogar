@@ -16,6 +16,7 @@ header.top h1 { font-size: 20px; margin: 0; }
 .card h2 { font-size: 16px; margin: 0 0 10px; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; }
 .row + .row { border-top: 1px dashed var(--line); }
+.row > strong { white-space: nowrap; }
 .muted { color: var(--muted); font-size: 13px; }
 .big { font-size: 26px; font-weight: 700; }
 .pos { color: var(--green); } .neg { color: var(--red); }

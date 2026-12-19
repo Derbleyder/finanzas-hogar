@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Snapshot } from '../lib/types'
 import type { Repo } from '../lib/repo'
 import { parseMoney } from '../lib/ocrParse'
+import type { MemberSummary, Period } from '../lib/finance'
 import { basicForPeriod, budgetLevel, budgetRows, fmt, payDatesIn, pct, summarize, todayStr, trend, upcoming } from '../lib/finance'
 import { BudgetBar, TrendChart } from './Charts'
 import { PeriodNav, currentPeriod } from './Period'
@@ -65,18 +66,7 @@ export function Home({ snap, anchor, setAnchor, go, repo, userId, onChange }: { 
           })}
         </div>
       )}
-      {s.members.map(m => (
-        <div className="card" key={m.user_id}>
-          <h2>{m.name}</h2>
-          <div className="row"><span>Ingresos de nómina (hogar)</span><strong className="pos">{fmt(m.incomeHogar)}</strong></div>
-          {m.incomePersonal > 0 && <div className="row"><span>Otros ingresos personales</span><strong className="pos">{fmt(m.incomePersonal)}</strong></div>}
-          <div className="row"><span>Su parte del hogar ({pct(m.share)})</span><strong>−{fmt(m.hogarDue)}</strong></div>
-          <div className="row"><span>Gastos personales</span><strong>−{fmt(m.personal)}</strong></div>
-          {m.investments !== 0 && <div className="row"><span>Inversiones (compras y gastos − ventas)</span><strong>{m.investments > 0 ? '−' : '+'}{fmt(Math.abs(m.investments))}</strong></div>}
-          <div className="row"><span>{m.balance >= 0 ? 'Le sobra' : 'Le falta'}</span><strong className={m.balance >= 0 ? 'pos' : 'neg'}>{fmt(Math.abs(m.balance))}</strong></div>
-          {(() => { const mem = snap.members.find(x => x.user_id === m.user_id)!; const d = payDatesIn(mem, p); return d.length ? <div className="muted">Pago {mem.pay_frequency}: {d.join(', ')}</div> : null })()}
-        </div>
-      ))}
+      {s.members.map(m => <MemberCard key={m.user_id} m={m} snap={snap} p={p} />)}
     </>
   )
 }
@@ -105,4 +95,21 @@ function Payments({ snap, repo, userId, period, transfer, name, onChange }: { sn
     {pays.length > 0 && <div style={{ marginTop: 10 }}><div className="muted xs">Pagos entre ustedes este periodo</div>
       {pays.map(x => <div className="row" key={x.id}><span className="xs">{x.date} · {name(x.from_user)} → {name(x.to_user)}{x.note ? ` · ${x.note}` : ''}</span><span><strong>{fmt(x.amount)}</strong>{x.created_by === userId && <> <button className="linkbtn xs" onClick={async () => { await repo.remove('settlements', x.id); onChange?.() }}>quitar</button></>}</span></div>)}</div>}
   </>
+}
+
+/** Resumen de una persona: ingresos − gastos personales − su parte del hogar − inversiones = disponible */
+export function MemberCard({ m, snap, p, title }: { m: MemberSummary; snap: Snapshot; p: Period; title?: string }) {
+  const mem = snap.members.find(x => x.user_id === m.user_id)
+  const d = mem ? payDatesIn(mem, p) : []
+  return (
+    <div className="card">
+      <h2>{title ?? m.name}</h2>
+      <div className="row"><span>Ingresos{m.incomePersonal > 0 ? <span className="muted xs"> (nómina {fmt(m.incomeHogar)} + extras {fmt(m.incomePersonal)})</span> : null}</span><strong className="pos">{fmt(m.income)}</strong></div>
+      <div className="row"><span>Gastos personales</span><strong>−{fmt(m.personal)}</strong></div>
+      <div className="row"><span>Gastos hogar <span className="muted xs">(su parte {pct(m.share)}{m.hogarPaid ? ` · pagó ${fmt(m.hogarPaid)}` : ''})</span></span><strong>−{fmt(m.hogarDue)}</strong></div>
+      <div className="row"><span>Gastos inversiones</span><strong>{m.investments < 0 ? '+' : '−'}{fmt(Math.abs(m.investments))}</strong></div>
+      <div className="row" style={{ borderTop: '2px solid var(--line)', marginTop: 4 }}><span><strong>Disponible</strong></span><strong className={m.balance >= 0 ? 'pos' : 'neg'}>{m.balance < 0 ? '−' : ''}{fmt(Math.abs(m.balance))}</strong></div>
+      {d.length > 0 && mem && <div className="muted">Pago {mem.pay_frequency}: {d.join(', ')}</div>}
+    </div>
+  )
 }
