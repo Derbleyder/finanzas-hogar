@@ -27,8 +27,8 @@ export function Home({ snap, anchor, setAnchor, go, repo, userId, onChange }: { 
       {near.map(r => <div className="alert near" key={r.cat.id}>⚠️ <span><strong>{r.cat.name}</strong>: van en {pct(r.ratio!)} del presupuesto. Quedan {fmt(r.budget - r.spent)}.</span></div>)}
       {tasks.map(({ e, days }) => <div className="alert task" key={e.id} onClick={() => go?.('inversiones')} style={{ cursor: 'pointer' }}>📅 <span><strong>{e.concept}</strong> · {invName(e.investment_id)} · {days < 0 ? `vencida hace ${-days} días` : days === 0 ? 'es hoy' : `en ${days} días`}</span></div>)}
       <div className="card">
-        <div className="muted">Resultado del periodo (ambos)</div>
-        <div className={'big ' + (s.totalBalance >= 0 ? 'pos' : 'neg')}>{s.totalBalance >= 0 ? 'Sobran ' : 'Faltan '}{fmt(Math.abs(s.totalBalance))}</div>
+        <div className="muted">Resultado del hogar (ingresos de nómina − gastos del hogar)</div>
+        {(() => { const r = s.hogarIncome - s.hogarTotal; return <div className={'big ' + (r >= 0 ? 'pos' : 'neg')}>{r >= 0 ? 'Sobran ' : 'Faltan '}{fmt(Math.abs(r))}</div> })()}
         <div className="grid2" style={{ marginTop: 10 }}>
           <div className="tile teal"><div className="lbl">Ingresos del hogar (nómina)</div><div className="val">{fmt(s.hogarIncome)}</div></div>
           <div className="tile coral"><div className="lbl">Gastos del hogar</div><div className="val">{fmt(s.hogarTotal)}</div></div>
