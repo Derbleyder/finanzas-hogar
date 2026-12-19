@@ -224,3 +224,20 @@ describe('pagos entre la pareja', () => {
     expect(partial.transfer).toEqual({ from: B, to: A, amount: 250_000 })
   })
 })
+
+describe('¿en qué se gasta más?', () => {
+  it('agrupa por categoría, ordena, calcula % y compara con el periodo anterior', async () => {
+    const { spendingBreakdown, periodOf } = await import('./finance')
+    const p = periodOf(2026, 12, 1), prev = periodOf(2026, 11, 1)
+    const tx = (id: string, cat: string, amount: number, date: string, scope: 'hogar' | 'personal' = 'hogar', user_id = 'a') =>
+      ({ id, kind: 'gasto' as const, scope, category_id: cat, amount, date, user_id, description: null, is_basic_income: false })
+    const txs = [tx('1', 'arr', 1500000, '2026-12-02'), tx('2', 'mer', 300000, '2026-12-05'), tx('3', 'mer', 200000, '2026-12-20'), tx('4', 'mer', 400000, '2026-11-10'),
+      tx('5', 'gym', 100000, '2026-12-03', 'personal', 'b'), { ...tx('6', 'sal', 9000000, '2026-12-01'), kind: 'ingreso' as const }]
+    const all = spendingBreakdown(txs, p, prev, 'todo')
+    expect(all.map(r => r.category_id)).toEqual(['arr', 'mer', 'gym'])
+    expect(all[1].total).toBe(500000); expect(all[1].prev).toBe(400000)
+    expect(all[0].share).toBeCloseTo(1500000 / 2100000)
+    expect(spendingBreakdown(txs, p, prev, 'hogar').map(r => r.category_id)).toEqual(['arr', 'mer'])
+    expect(spendingBreakdown(txs, p, prev, { user: 'b' }).map(r => r.category_id)).toEqual(['gym'])
+  })
+})

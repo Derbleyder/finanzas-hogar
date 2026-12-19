@@ -276,3 +276,21 @@ export function upcoming(exps: InvestmentExpense[], today: string, withinDays = 
 
 export const fmt = (n: number) => '$' + Math.round(n).toLocaleString('es-CO')
 export const pct = (n: number) => (n * 100).toFixed(1).replace('.0', '') + '%'
+
+// ---------- ¿En qué se gasta más? ----------
+export type SpendFilter = 'todo' | 'hogar' | { user: string }
+export interface SpendRow { category_id: string | null; total: number; prev: number; share: number; items: Transaction[] }
+/** Gastos del periodo agrupados por categoría (mayor primero), con el total del periodo anterior para comparar. */
+export function spendingBreakdown(txs: Transaction[], p: Period, prev: Period | null, f: SpendFilter): SpendRow[] {
+  const ok = (t: Transaction) => t.kind === 'gasto' && (f === 'todo' || (f === 'hogar' ? t.scope === 'hogar' : t.scope === 'personal' && t.user_id === f.user))
+  const cur = txs.filter(t => ok(t) && inPeriod(t.date, p))
+  const before = prev ? txs.filter(t => ok(t) && inPeriod(t.date, prev)) : []
+  const total = cur.reduce((a, t) => a + Number(t.amount), 0)
+  const by = new Map<string | null, Transaction[]>()
+  for (const t of cur) by.set(t.category_id, [...(by.get(t.category_id) ?? []), t])
+  return [...by].map(([category_id, items]) => {
+    const sum = items.reduce((a, t) => a + Number(t.amount), 0)
+    return { category_id, total: sum, share: total ? sum / total : 0, items: [...items].sort((a, b) => Number(b.amount) - Number(a.amount)),
+      prev: before.filter(t => t.category_id === category_id).reduce((a, t) => a + Number(t.amount), 0) }
+  }).sort((a, b) => b.total - a.total)
+}

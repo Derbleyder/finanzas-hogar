@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { fmt } from '../lib/finance'
+import type { SpendFilter, SpendRow } from '../lib/finance'
+import type { Category } from '../lib/types'
 
 /** Barras agrupadas ingresos vs gastos por mes. Un solo eje, colores validados (teal/coral), leyenda + toque para ver valores. */
 export function TrendChart({ data }: { data: { label: string; income: number; expense: number }[] }) {
@@ -46,4 +48,49 @@ export function BudgetBar({ spent, budget }: { spent: number; budget: number }) 
   const r = budget ? spent / budget : 0
   const color = r > 1 ? 'var(--red)' : r >= 0.8 ? 'var(--sun)' : 'var(--teal)'
   return <div className="bar" style={{ background: '#f3eadf', height: 8, marginTop: 4 }}><span style={{ width: `${Math.min(100, r * 100)}%`, background: color, borderRadius: 99 }} /></div>
+}
+
+/** ¿En qué se gasta más? Barras horizontales por categoría (un solo color, magnitud), valor y % al lado; tocar abre los movimientos. */
+export function SpendingChart({ rows, cats, people, filter, setFilter, prevLabel }: {
+  rows: SpendRow[]; cats: Category[]; people: { id: string; name: string }[]
+  filter: SpendFilter; setFilter: (f: SpendFilter) => void; prevLabel: string | null
+}) {
+  const [open, setOpen] = useState<string | null>(null)
+  const max = Math.max(1, ...rows.map(r => r.total))
+  const total = rows.reduce((a, r) => a + r.total, 0)
+  const cat = (id: string | null) => cats.find(c => c.id === id)
+  const key = (f: SpendFilter) => typeof f === 'string' ? f : f.user
+  const top = rows[0]
+  // La categoría que más subió frente al periodo anterior (si había datos)
+  const up = rows.filter(r => r.prev > 0 && r.total > r.prev).sort((a, b) => (b.total - b.prev) - (a.total - a.prev))[0]
+  const shown = rows.slice(0, 8), rest = rows.slice(8)
+  const restTotal = rest.reduce((a, r) => a + r.total, 0)
+  return (
+    <div>
+      <div className="chips">
+        {([['todo', 'Todo'], ['hogar', '🏠 Hogar']] as const).map(([k, l]) => <button key={k} type="button" className={key(filter) === k ? 'on' : ''} onClick={() => setFilter(k)}>{l}</button>)}
+        {people.map(p => <button key={p.id} type="button" className={key(filter) === p.id ? 'on' : ''} onClick={() => setFilter({ user: p.id })}>👤 {p.name}</button>)}
+      </div>
+      {!rows.length ? <p className="muted center">No hay gastos en este periodo.</p> : <>
+        <p style={{ margin: '4px 0 10px' }}>
+          💡 <strong>{cat(top.category_id)?.name ?? 'Sin categoría'}</strong> se lleva el <strong>{Math.round(top.share * 100)}%</strong> de los gastos ({fmt(top.total)} de {fmt(total)}).
+          {up && prevLabel ? <> Lo que más subió vs {prevLabel}: <strong>{cat(up.category_id)?.name ?? 'Sin categoría'}</strong> (+{fmt(up.total - up.prev)}).</> : null}
+        </p>
+        {shown.map(r => {
+          const k = r.category_id ?? '-', c = cat(r.category_id), isOpen = open === k
+          const delta = r.prev > 0 ? (r.total - r.prev) / r.prev : null
+          return <div key={k} className="hbar" onClick={() => setOpen(isOpen ? null : k)} role="button" aria-expanded={isOpen}>
+            <div className="row" style={{ padding: 0, border: 0 }}>
+              <span>{c?.icon ?? '•'} {c?.name ?? 'Sin categoría'} <span className="muted xs">{Math.round(r.share * 100)}%{delta != null ? ` · ${delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(delta * 100))}%` : ''}</span></span>
+              <strong>{fmt(r.total)}</strong>
+            </div>
+            <div className="hbar-track"><span style={{ width: `${(r.total / max) * 100}%` }} /></div>
+            {isOpen && <div className="hbar-items">{r.items.slice(0, 6).map(t => <div className="row xs" key={t.id}><span>{t.date} · {t.description || c?.name || 'Gasto'}</span><span>{fmt(t.amount)}</span></div>)}
+              {r.items.length > 6 && <div className="muted xs">y {r.items.length - 6} más en Movimientos</div>}</div>}
+          </div>
+        })}
+        {rest.length > 0 && <div className="row muted xs"><span>Otras {rest.length} categorías</span><span>{fmt(restTotal)}</span></div>}
+      </>}
+    </div>
+  )
 }

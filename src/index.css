@@ -75,3 +75,10 @@ nav.tabs button.on { color: var(--teal); font-weight: 600; }
 .grp .body { flex: 1; min-width: 0; }
 .grp > strong { white-space: nowrap; }
 .grp-items { padding-left: 12px; border-left: 3px solid var(--teal-soft); margin-bottom: 8px; }
+.chips { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 6px; }
+.chips button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.chips button.on { background: var(--coral-soft); border-color: var(--coral); font-weight: 600; }
+.hbar { padding: 8px 0; cursor: pointer; border-top: 1px dashed var(--line); }
+.hbar-track { height: 10px; margin-top: 4px; }
+.hbar-track span { display: block; height: 100%; min-width: 4px; background: var(--coral); border-radius: 0 4px 4px 0; }
+.hbar-items { margin-top: 6px; padding-left: 10px; border-left: 3px solid var(--coral-soft); }
