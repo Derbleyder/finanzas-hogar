@@ -105,9 +105,9 @@ export function MemberCard({ m, snap, p, title }: { m: MemberSummary; snap: Snap
     <div className="card">
       <h2>{title ?? m.name}</h2>
       <div className="row"><span>Ingresos{m.incomePersonal > 0 ? <span className="muted xs"> (nómina {fmt(m.incomeHogar)} + extras {fmt(m.incomePersonal)})</span> : null}</span><strong className="pos">{fmt(m.income)}</strong></div>
-      <div className="row"><span>Gastos personales</span><strong>−{fmt(m.personal)}</strong></div>
-      <div className="row"><span>Gastos hogar <span className="muted xs">(su parte {pct(m.share)}{m.hogarPaid ? ` · pagó ${fmt(m.hogarPaid)}` : ''})</span></span><strong>−{fmt(m.hogarDue)}</strong></div>
-      <div className="row"><span>Gastos inversiones</span><strong>{m.investments < 0 ? '+' : '−'}{fmt(Math.abs(m.investments))}</strong></div>
+      <div className="row"><span>Gastos personales</span><strong>{m.personal ? "−" : ""}{fmt(m.personal)}</strong></div>
+      <div className="row"><span>Gastos hogar <span className="muted xs">(su parte {pct(m.share)}{m.hogarPaid ? ` · pagó ${fmt(m.hogarPaid)}` : ''})</span></span><strong>{m.hogarDue ? "−" : ""}{fmt(m.hogarDue)}</strong></div>
+      <div className="row"><span>Gastos inversiones</span><strong>{m.investments < 0 ? "+" : m.investments > 0 ? "−" : ""}{fmt(Math.abs(m.investments))}</strong></div>
       <div className="row" style={{ borderTop: '2px solid var(--line)', marginTop: 4 }}><span><strong>Disponible</strong></span><strong className={m.balance >= 0 ? 'pos' : 'neg'}>{m.balance < 0 ? '−' : ''}{fmt(Math.abs(m.balance))}</strong></div>
       {d.length > 0 && mem && <div className="muted">Pago {mem.pay_frequency}: {d.join(', ')}</div>}
     </div>
