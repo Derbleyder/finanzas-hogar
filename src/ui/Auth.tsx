@@ -41,7 +41,11 @@ export function SetupScreen({ repo, onDone }: { repo: Repo; onDone: () => void }
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setErr(''); setBusy(true)
     try { if (mode === 'new') await repo.createHousehold(name.trim(), me.trim()); else await repo.joinHousehold(code.trim(), me.trim()); onDone() }
-    catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+    catch (e) {
+      const m = (e as Error).message
+      // Ya es integrante: el problema fue al cargar; volver a cargar muestra el hogar o el error real
+      if (/Ya perteneces/i.test(m)) { setErr('Ya perteneces a un hogar. Cargándolo…'); onDone() } else setErr(m)
+    } finally { setBusy(false) }
   }
   return (
     <div className="app">
@@ -55,6 +59,7 @@ export function SetupScreen({ repo, onDone }: { repo: Repo; onDone: () => void }
         <button className="btn block" disabled={busy}>{mode === 'new' ? 'Crear hogar' : 'Unirme'}</button>
         {err && <div className="err">{err}</div>}
         <p className="muted">Uno de los dos crea el hogar. El otro se une con el código que aparece en Ajustes.</p>
+        <p className="center"><button type="button" className="linkbtn" onClick={async () => { await repo.signOut(); onDone() }}>Cerrar sesión</button></p>
       </form>
     </div>
   )

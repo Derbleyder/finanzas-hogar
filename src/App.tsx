@@ -34,7 +34,7 @@ export default function App({ repo }: { repo: Repo }) {
         }
       }
       setSnap(s)
-    } catch (e) { setError((e as Error).message) }
+    } catch (e) { setError((e as Error).message); setSnap(prev => prev ?? undefined) }
   }, [repo])
 
   useEffect(() => { void reload() }, [reload])
