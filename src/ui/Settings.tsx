@@ -47,6 +47,7 @@ export function Settings({ snap, repo, user, onChange }: { snap: Snapshot; repo:
         }, 'Ingreso básico actualizado')}>Guardar ingreso básico</button>
         {history.map(h => <div className="row" key={h.id}><span className="muted">Desde {h.effective_from}</span><strong>{fmt(h.amount)}</strong></div>)}
       </div>
+      <SetupCheck repo={repo} />
       <Budgets snap={snap} repo={repo} onChange={onChange} />
       <div className="card">
         <h2>Mis pagos</h2>
@@ -121,6 +122,22 @@ function Budgets({ snap, repo, onChange }: { snap: Snapshot; repo: Repo; onChang
       {cats.map(c => <div className="row" key={c.id}><span>{c.icon} {c.name}</span><input style={{ maxWidth: 150, padding: '7px 10px' }} inputMode="decimal" placeholder="Sin límite" value={vals[c.id] ?? ''} onChange={e => setVals({ ...vals, [c.id]: e.target.value })} /></div>)}
       <button className="btn block" onClick={save}>Guardar presupuestos</button>
       {msg && <div className="ok">{msg}</div>}{err && <div className="err">{err}</div>}
+    </div>
+  )
+}
+
+/** Diagnóstico contra la base real: dice qué script de Supabase falta correr. */
+function SetupCheck({ repo }: { repo: Repo }) {
+  const [res, setRes] = useState<Awaited<ReturnType<Repo['checkSetup']>> | null>(null); const [busy, setBusy] = useState(false)
+  if (repo.mode === 'demo') return null
+  const missing = res ? [...new Set(res.filter(r => !r.ok).map(r => r.script))] : []
+  return (
+    <div className="card">
+      <h2>🩺 Revisar instalación</h2>
+      <p className="muted">Comprueba en tu base de datos que todo lo que usa la app esté creado.</p>
+      <button className="btn secondary block" style={{ marginTop: 4 }} disabled={busy} onClick={async () => { setBusy(true); try { setRes(await repo.checkSetup()) } finally { setBusy(false) } }}>{busy ? 'Revisando…' : 'Revisar ahora'}</button>
+      {res && res.map(r => <div className="row" key={r.item}><span>{r.ok ? '✅' : '❌'} {r.item}</span><span className="muted xs">script {r.script}</span></div>)}
+      {res && (missing.length ? <div className="err">Falta correr en Supabase: {missing.map(m => `${m}`).join(', ')}. Pídele a Claude el archivo.</div> : <div className="ok">Todo instalado correctamente.</div>)}
     </div>
   )
 }

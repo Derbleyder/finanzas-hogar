@@ -15,6 +15,8 @@ export interface Repo {
   recovery: boolean
   resetPassword(email: string): Promise<void>
   updatePassword(password: string): Promise<void>
+  /** Revisa contra la base real que estén todas las tablas y columnas que usa la app */
+  checkSetup(): Promise<{ item: string; script: string; ok: boolean; detail?: string }[]>
   load(): Promise<Snapshot | null>
   createHousehold(name: string, displayName: string): Promise<void>
   joinHousehold(code: string, displayName: string): Promise<void>
@@ -39,6 +41,17 @@ export class SupabaseRepo implements Repo {
   constructor(url: string, key: string) {
     this.sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } })
     this.sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') this.recovery = true })
+  }
+  async checkSetup() {
+    const checks: [string, string, string, string][] = [
+      ['Movimientos', '001', 'transactions', 'id'], ['Categorías', '001', 'categories', 'id'], ['Inversiones', '001', 'investments', 'id'],
+      ['Gastos fijos', '002', 'recurring_items', 'id'], ['Animales', '003', 'investment_units', 'mother_id'], ['Tratamientos por animal', '003', 'investment_expense_units', 'unit_id'],
+      ['Presupuestos', '004', 'categories', 'monthly_budget'], ['Pesajes', '004', 'unit_weights', 'id'], ['Próximas aplicaciones', '004', 'investment_expenses', 'next_due'],
+    ]
+    return Promise.all(checks.map(async ([item, script, table, col]) => {
+      const { error } = await this.sb.from(table).select(col).limit(1)
+      return { item, script, ok: !error, detail: error?.message }
+    }))
   }
   async resetPassword(email: string) {
     const { error } = await this.sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })
@@ -180,6 +193,7 @@ export class DemoRepo implements Repo {
   async signUp(email: string) { await this.signIn(email); return { needsConfirm: false } }
   async signOut() { const db = this.db(); delete db.session; this.save(db) }
   recovery = false
+  async checkSetup() { return [] }
   async resetPassword() { /* demo: nada que enviar */ }
   async updatePassword() { this.recovery = false }
   async load(): Promise<Snapshot | null> {
