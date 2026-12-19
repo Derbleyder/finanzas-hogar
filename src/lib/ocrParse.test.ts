@@ -60,14 +60,14 @@ describe('nómina: solo el básico del periodo, sin extras', () => {
 })
 
 describe('descuentos del desprendible', () => {
-  it('salud y pensión como gastos personales; no confunde devengados', () => {
+  it('salud y pensión salen del sueldo, el resto es personal; no confunde devengados', () => {
     const s = parseDocument('Nómina\nPeriodo: 16/11/2026 al 30/11/2026\nSALARIO BASICO 7.000.000\nDEVENGADOS\nSueldo quincena 3.500.000\nComisiones 400.000\nAuxilio educativo 200.000\nDEDUCCIONES\nSalud 4% 156.000\nPension 4% 156.000\nFondo de solidaridad 1% 39.000\nLibranza Banco 250.000\nPóliza de vida 45.000\nTOTAL DEDUCCIONES 646.000\nNETO A PAGAR 3.299.000')
     expect(s.deductions).toEqual([
-      { label: 'Salud (EPS)', amount: 156000, categoryName: 'Seguridad social' },
-      { label: 'Pensión', amount: 156000, categoryName: 'Pensión' },
-      { label: 'Fondo de solidaridad', amount: 39000, categoryName: 'Pensión' },
-      { label: 'Préstamo / libranza', amount: 250000, categoryName: 'Otros' },
-      { label: 'Seguro', amount: 45000, categoryName: 'Seguros' },
+      { label: 'Salud (EPS)', amount: 156000, categoryName: 'Seguridad social', fromIncome: true },
+      { label: 'Pensión', amount: 156000, categoryName: 'Pensión', fromIncome: true },
+      { label: 'Fondo de solidaridad', amount: 39000, categoryName: 'Pensión', fromIncome: true },
+      { label: 'Préstamo / libranza', amount: 250000, categoryName: 'Otros', fromIncome: false },
+      { label: 'Seguro', amount: 45000, categoryName: 'Seguros', fromIncome: false },
     ])
     expect(s.extras).toBe(600000)
   })
@@ -113,7 +113,8 @@ NETO A PAGAR 12,872,953.00`
     expect(d.find(x => x.label === 'Retención en la fuente')!.amount).toBe(224000)
     expect(d.find(x => x.label === 'Fondo de solidaridad')!.categoryName).toBe('Pensión')
     expect(d.find(x => x.label === 'Medicina prepagada')!.categoryName).toBe('Seguridad social')
-    expect(d.find(x => x.label === 'Serv. Claro fijo')).toBeTruthy()
+    expect(d.find(x => x.label === 'Serv. Claro fijo')!.fromIncome).toBe(false)
+    expect(d.filter(x => x.fromIncome).reduce((a, x) => a + x.amount, 0)).toBe(1201461)
   })
   it('separador de miles con espacio sigue funcionando', () => {
     expect(parseDocument('Desprendible\nSalario básico 2 000 000\nNeto a pagar 1 840 000').amount).toBe(2000000)

@@ -10,7 +10,7 @@ export interface OcrSuggestion {
   /** Otros devengados del desprendible (primas, comisiones, extras, bonos, auxilios): ingreso personal */
   extras?: number | null
   /** Descuentos del desprendible (salud, pensión, préstamos…): gastos personales de quien recibe la nómina */
-  deductions?: { label: string; amount: number; categoryName: string }[]
+  deductions?: { label: string; amount: number; categoryName: string; fromIncome: boolean }[]
   date: string | null
   categoryName: string | null
   description: string
@@ -97,12 +97,14 @@ const DEDUCCIONES: [RegExp, string, string][] = [
   [/poliza|seguro/, 'Seguro', 'Seguros'],
   [/educacion|universidad|colegio|matricula|auxilio\s*educativo/, 'Educación', 'Educación'],
 ]
+/** Descuentos de ley que salen del sueldo: se restan del ingreso del hogar */
+const LEGALES = ['Salud (EPS)', 'Fondo de solidaridad', 'Pensión', 'Retención en la fuente']
 /** Descuentos del desprendible: renglones bajo "Deducciones" o con nombres típicos (salud, pensión…). */
 function findDeductions(lines: string[]) {
   const n = lines.map(norm)
   const start = n.findIndex(l => /deduccion|descuento/.test(l) && !/total/.test(l))
   const end = n.findIndex((l, i) => i > start && /neto|total\s*deduc|total\s*descuento|total\s*a\s*pagar/.test(l))
-  const out: { label: string; amount: number; categoryName: string }[] = []
+  const out: { label: string; amount: number; categoryName: string; fromIncome: boolean }[] = []
   n.forEach((l, i) => {
     if (/total|neto|devengad|basico|sueldo|salario/.test(l)) return
     const inBlock = start >= 0 && i > start && (end < 0 || i < end)
@@ -110,7 +112,7 @@ function findDeductions(lines: string[]) {
     // Si el desprendible tiene sección de deducciones, solo se toma lo de esa sección (un "auxilio educativo" devengado no es descuento)
     if (start >= 0 ? !inBlock : !m) return
     const amount = moneyInLine(lines[i]); if (amount == null) return
-    out.push({ label: m ? m[1] : lines[i].replace(/[$\d.,%\s]+$/, '').replace(/^(?=\S*\d)[A-Z0-9]{3,6}\s+/, '').trim().slice(0, 60) || 'Descuento', amount, categoryName: m ? m[2] : 'Otros' })
+    out.push({ label: m ? m[1] : lines[i].replace(/[$\d.,%\s]+$/, '').replace(/^(?=\S*\d)[A-Z0-9]{3,6}\s+/, '').trim().slice(0, 60) || 'Descuento', amount, categoryName: m ? m[2] : 'Otros', fromIncome: !!m && LEGALES.includes(m[1]) })
   })
   return out
 }
