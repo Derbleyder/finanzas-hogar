@@ -58,7 +58,14 @@ export function TxForm({ snap, repo, userId, onClose, onSaved, editing }: { snap
       setInfo(!s.amount ? 'No encontré el valor. Escríbelo a mano.'
         : s.kind === 'ingreso' && s.basicSalary ? `Ingreso del hogar: solo el sueldo básico de este pago, ${fmt(s.amount)} (básico mensual ${fmt(s.basicSalary)}). ${s.extras ? `Extras ${fmt(s.extras)} van como ingreso personal. ` : ''}${s.deductions?.some(d => d.fromIncome) ? `Salud, pensión y retención se restan del ingreso del hogar. ` : ''}${s.deductions?.some(d => !d.fromIncome) ? `Los demás descuentos van como gastos personales. ` : ''}Revisa abajo antes de guardar.`
         : 'Leí el documento. Revisa los datos antes de guardar.')
-    } catch (e) { setErr('No pude leer la imagen: ' + (e as Error).message) } finally { setOcr(null) }
+    } catch (e) {
+      const msg = (e as Error).message
+      // La app abierta es de una versión anterior y el lector ya cambió en el servidor: recargar trae la versión nueva
+      if (/dynamically imported module|Importing a module script failed|error loading dynamically|Failed to fetch/i.test(msg)) {
+        setErr('Hay una versión nueva de la app. Se va a recargar; luego vuelve a cargar el archivo.')
+        setTimeout(() => location.reload(), 1500)
+      } else setErr((isPdf ? 'No pude leer el PDF: ' : 'No pude leer la imagen: ') + msg)
+    } finally { setOcr(null) }
   }
 
   async function save(e: React.FormEvent) {
