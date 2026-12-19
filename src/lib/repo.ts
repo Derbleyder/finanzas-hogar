@@ -65,7 +65,8 @@ export class SupabaseRepo implements Repo {
   async signOut() { await this.sb.auth.signOut() }
   async load(): Promise<Snapshot | null> {
     const u = await this.currentUser(); if (!u) return null
-    const { data: me } = await this.sb.from('members').select('household_id').eq('user_id', u.id).maybeSingle()
+    const { data: me, error: meErr } = await this.sb.from('members').select('household_id').eq('user_id', u.id).maybeSingle()
+    if (meErr) throw new Error(traducir(meErr.message))
     if (!me) return null
     const h = me.household_id
     const q = (t: string, order?: string) => { const r = this.sb.from(t).select('*').eq('household_id', h); return order ? r.order(order, { ascending: false }) : r }
@@ -76,7 +77,7 @@ export class SupabaseRepo implements Repo {
       q('members'), q('income_bases'), q('categories'), q('transactions', 'date'), q('investments', 'purchase_date'), q('investment_expenses', 'date'), q('recurring_items'),
       optional('investment_units'), optional('investment_expense_units'), optional('unit_weights'),
     ])
-    for (const r of [hh, members, ib, cats, txs, invs, ie, rec]) if (r.error) throw new Error(r.error.message)
+    for (const r of [hh, members, ib, cats, txs, invs, ie, rec]) if (r.error) throw new Error(traducir(r.error.message))
     return {
       household: hh.data, members: members.data!, incomeBases: ib.data!, categories: cats.data!,
       transactions: txs.data!, investments: invs.data!, investmentExpenses: ie.data!, recurringItems: rec.data!, investmentUnits: units, expenseUnits: eu, unitWeights: uw,

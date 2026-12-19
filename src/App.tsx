@@ -40,7 +40,11 @@ export default function App({ repo }: { repo: Repo }) {
   useEffect(() => { void reload() }, [reload])
   useEffect(() => (user && snap ? repo.subscribe(() => void reload()) : undefined), [repo, user, snap?.household.id, reload]) // eslint-disable-line
 
-  if (user === undefined || (user && snap === undefined)) return <div className="app center muted" style={{ paddingTop: 80 }}>Cargando…</div>
+  if (user === undefined || (user && snap === undefined)) return error
+    ? <div className="app"><div className="card center" style={{ marginTop: 60 }}><div style={{ fontSize: 40 }}>⚠️</div><h2>No pudimos cargar tus datos</h2><div className="err">{error}</div>
+        <button className="btn block" onClick={() => { setError(''); void reload() }}>Reintentar</button>
+        <button className="linkbtn" style={{ marginTop: 14 }} onClick={async () => { await repo.signOut(); setError(''); setSnap(undefined); void reload() }}>Cerrar sesión</button></div></div>
+    : <div className="app center muted" style={{ paddingTop: 80 }}>Cargando…</div>
   if (!user) return <AuthScreen repo={repo} onDone={reload} />
   if (repo.recovery) return <NewPasswordScreen repo={repo} onDone={reload} />
   if (!snap) return <SetupScreen repo={repo} onDone={reload} />
