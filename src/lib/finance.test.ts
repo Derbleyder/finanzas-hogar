@@ -209,3 +209,18 @@ describe('reparto con básico registrado a mitad de periodo', () => {
   })
 })
 
+
+describe('pagos entre la pareja', () => {
+  it('ella paga su parte del arriendo y quedan a mano, sin sumar gasto', () => {
+    const p = periodFor('2026-12-10', 1)
+    const bs = [{ id: '1', user_id: A, amount: 7_000_000, effective_from: '2026-01-01' }, { id: '2', user_id: B, amount: 3_000_000, effective_from: '2026-01-01' }]
+    const txs = [tx({ amount: 1_500_000, date: '2026-12-02', user_id: A })]
+    const before = summarize(p, members, bs, txs, [], [])
+    expect(before.transfer).toEqual({ from: B, to: A, amount: 450_000 })
+    const after = summarize(p, members, bs, txs, [], [], [], [{ id: 's', from_user: B, to_user: A, amount: 450_000, date: '2026-12-05', note: null }])
+    expect(after.transfer).toBeNull()
+    expect(after.hogarTotal).toBe(1_500_000)
+    const partial = summarize(p, members, bs, txs, [], [], [], [{ id: 's', from_user: B, to_user: A, amount: 200_000, date: '2026-12-05', note: null }])
+    expect(partial.transfer).toEqual({ from: B, to: A, amount: 250_000 })
+  })
+})

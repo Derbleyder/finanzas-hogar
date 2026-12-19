@@ -8,11 +8,15 @@ import { FixedSheet } from './Fixed'
 export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: { snap: Snapshot; repo: Repo; userId: string; anchor: string; setAnchor: (k: string) => void; onChange: () => void }) {
   const [err, setErr] = useState('')
   const [fixed, setFixed] = useState(false)
-  const [filter, setFilter] = useState<'todos' | 'hogar' | 'personal' | 'ingreso'>('todos')
+  // Una página para el hogar (gastos compartidos) y una por persona (sus ingresos y gastos personales)
+  const people = [...snap.members].sort((a, b) => (a.user_id === userId ? -1 : b.user_id === userId ? 1 : 0))
+  const [view, setView] = useState<string>('hogar')
   const hist = snap.household.cycle_history ?? []
   const p = currentPeriod(hist, anchor)
-  const list = snap.transactions.filter(t => inPeriod(t.date, p)).filter(t =>
-    filter === 'todos' || (filter === 'ingreso' ? t.kind === 'ingreso' : t.kind === 'gasto' && t.scope === filter))
+  const inP = snap.transactions.filter(t => inPeriod(t.date, p))
+  const list = view === 'hogar' ? inP.filter(t => t.kind === 'gasto' && t.scope === 'hogar') : inP.filter(t => t.user_id === view && (t.kind === 'ingreso' || t.scope === 'personal'))
+  const sum = (xs: typeof list) => xs.reduce((a, t) => a + Number(t.amount), 0)
+  const pays = (snap.settlements ?? []).filter(x => inPeriod(x.date, p))
   const name = (id: string) => snap.members.find(m => m.user_id === id)?.display_name ?? '—'
   const cat = (id: string | null) => snap.categories.find(c => c.id === id)
   async function del(id: string) {
@@ -27,7 +31,15 @@ export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: {
       <button className="btn secondary block" style={{ marginTop: 0, marginBottom: 12 }} onClick={() => setFixed(true)}>📌 Fijos de cada mes ({snap.recurringItems.filter(i => i.active).length})</button>
       {fixed && <FixedSheet snap={snap} repo={repo} userId={userId} onClose={() => setFixed(false)} onChange={onChange} />}
       <div className="seg" style={{ marginBottom: 12 }}>
-        {(['todos', 'hogar', 'personal', 'ingreso'] as const).map(f => <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{f === 'ingreso' ? 'Ingresos' : f[0].toUpperCase() + f.slice(1)}</button>)}
+        <button className={view === 'hogar' ? 'on' : ''} onClick={() => setView('hogar')}>🏠 Hogar</button>
+        {people.map(m => <button key={m.user_id} className={view === m.user_id ? 'on' : ''} onClick={() => setView(m.user_id)}>👤 {m.user_id === userId ? `Yo (${m.display_name})` : m.display_name}</button>)}
+      </div>
+      <div className="grid2" style={{ marginBottom: 12 }}>
+        {view === 'hogar'
+          ? <><div className="tile coral"><div className="lbl">Gastos compartidos</div><div className="val">{fmt(sum(list))}</div></div>
+              <div className="tile teal"><div className="lbl">Pagos entre ustedes</div><div className="val">{fmt(pays.reduce((a, x) => a + Number(x.amount), 0))}</div></div></>
+          : <><div className="tile teal"><div className="lbl">Ingresos</div><div className="val">{fmt(sum(list.filter(t => t.kind === 'ingreso')))}</div></div>
+              <div className="tile sun"><div className="lbl">Gastos personales</div><div className="val">{fmt(sum(list.filter(t => t.kind === 'gasto')))}</div></div></>}
       </div>
       <div className="card">
         {list.length === 0 && <p className="muted center">No hay movimientos en este periodo. Toca + para agregar.</p>}
@@ -42,6 +54,13 @@ export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: {
               <strong className={t.kind === 'ingreso' ? 'pos' : ''}>{t.kind === 'ingreso' ? '+' : '−'}{fmt(t.amount)}</strong>
               {(!t.created_by || t.created_by === userId) && <div><button className="linkbtn xs" onClick={() => del(t.id)}>eliminar</button></div>}
             </div>
+          </div>
+        ))}
+        {view === 'hogar' && pays.map(x => (
+          <div className="tx" key={x.id}>
+            <div className="ic">💸</div>
+            <div className="body"><div>Pago entre ustedes{x.note ? `: ${x.note}` : ''}</div><div className="muted xs">{x.date} · {name(x.from_user)} → {name(x.to_user)} · cruza cuentas, no es gasto</div></div>
+            <div className="center"><strong>{fmt(x.amount)}</strong></div>
           </div>
         ))}
       </div>

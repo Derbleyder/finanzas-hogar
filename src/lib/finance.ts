@@ -1,4 +1,4 @@
-import type { Category, ExpenseUnit, IncomeBase, Investment, InvestmentExpense, InvestmentUnit, Member, Transaction, UnitWeight } from './types'
+import type { Category, ExpenseUnit, Settlement, IncomeBase, Investment, InvestmentExpense, InvestmentUnit, Member, Transaction, UnitWeight } from './types'
 
 // ---------- Fechas (siempre como 'YYYY-MM-DD', sin zonas horarias) ----------
 export const pad = (n: number) => String(n).padStart(2, '0')
@@ -109,7 +109,8 @@ export interface PeriodSummary {
   byCategory: { category_id: string | null; total: number }[]
 }
 
-export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs: Transaction[], invExp: InvestmentExpense[], investments: Investment[], units: InvestmentUnit[] = []): PeriodSummary {
+export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs: Transaction[], invExp: InvestmentExpense[], investments: Investment[], units: InvestmentUnit[] = [], pays: Settlement[] = []): PeriodSummary {
+  const pp = pays.filter(x => inPeriod(x.date, p))
   const sh = shares(members, bases, p)
   const t = txs.filter(x => inPeriod(x.date, p))
   const hogar = t.filter(x => x.kind === 'gasto' && x.scope === 'hogar')
@@ -136,7 +137,10 @@ export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs
     const hogarDue = dues[m.user_id] / 100
     return {
       user_id: m.user_id, name: m.display_name, share: sh[m.user_id], income, personal, hogarPaid, hogarDue,
-      investments: investmentsSpent, balance: income - personal - hogarDue - investmentsSpent, settlement: Math.round((hogarPaid - hogarDue) * 100) / 100,
+      investments: investmentsSpent, balance: income - personal - hogarDue - investmentsSpent, settlement: Math.round((hogarPaid - hogarDue
+        // Pagos entre ustedes: quien paga reduce lo que debe; quien recibe, lo que le deben
+        + pp.filter(x => x.from_user === m.user_id).reduce((a, x) => a + Number(x.amount), 0)
+        - pp.filter(x => x.to_user === m.user_id).reduce((a, x) => a + Number(x.amount), 0)) * 100) / 100,
     }
   })
   let transfer: PeriodSummary['transfer'] = null

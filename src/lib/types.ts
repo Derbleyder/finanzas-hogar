@@ -19,6 +19,7 @@ export interface Investment {
   sale_price: number | null; sale_costs: number; sale_date: string | null; notes: string | null; created_by?: string
 }
 export interface InvestmentExpense { id: string; investment_id: string; date: string; concept: string; amount: number; created_by?: string; next_due?: string | null; next_done?: boolean }
+export interface Settlement { id: string; from_user: string; to_user: string; amount: number; date: string; note: string | null; created_by?: string }
 export interface UnitWeight { id: string; unit_id: string; date: string; kg: number; created_by?: string }
 export interface NewTx { kind: Kind; scope: Scope; category_id: string | null; amount: number; date: string; user_id: string; description: string | null }
 
@@ -46,6 +47,7 @@ export interface Snapshot {
   investmentUnits: InvestmentUnit[]
   expenseUnits: ExpenseUnit[]
   unitWeights: UnitWeight[]
+  settlements: Settlement[]
 }
 
 export interface NewCria { name: string; born: string; cost: number; owner: string; notes: string | null; motherUnit: string | null; motherInv: string | null }

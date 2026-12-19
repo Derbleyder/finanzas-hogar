@@ -1,12 +1,15 @@
+import { useState } from 'react'
 import type { Snapshot } from '../lib/types'
+import type { Repo } from '../lib/repo'
+import { parseMoney } from '../lib/ocrParse'
 import { basicForPeriod, budgetLevel, budgetRows, fmt, payDatesIn, pct, summarize, todayStr, trend, upcoming } from '../lib/finance'
 import { BudgetBar, TrendChart } from './Charts'
 import { PeriodNav, currentPeriod } from './Period'
 
-export function Home({ snap, anchor, setAnchor, go }: { snap: Snapshot; anchor: string; setAnchor: (k: string) => void; go?: (tab: string) => void }) {
+export function Home({ snap, anchor, setAnchor, go, repo, userId, onChange }: { snap: Snapshot; anchor: string; setAnchor: (k: string) => void; go?: (tab: string) => void; repo?: Repo; userId?: string; onChange?: () => void }) {
   const hist = snap.household.cycle_history ?? []
   const p = currentPeriod(hist, anchor)
-  const s = summarize(p, snap.members, snap.incomeBases, snap.transactions, snap.investmentExpenses, snap.investments, snap.investmentUnits)
+  const s = summarize(p, snap.members, snap.incomeBases, snap.transactions, snap.investmentExpenses, snap.investments, snap.investmentUnits, snap.settlements ?? [])
   const name = (id: string) => snap.members.find(m => m.user_id === id)?.display_name ?? '—'
   const [a, b] = s.members
   const budgets = budgetRows(s.byCategory, snap.categories)
@@ -40,11 +43,12 @@ export function Home({ snap, anchor, setAnchor, go }: { snap: Snapshot; anchor: 
           {(() => { const missing = snap.members.filter(m => !basicForPeriod(snap.incomeBases, m.user_id, p)); return missing.length
             ? <div className="alert near" style={{ marginTop: 8 }}>⚠️ <span>Falta el ingreso básico de <strong>{missing.map(m => m.display_name).join(' y ')}</strong>, por eso el reparto está 50/50. Cada uno lo registra en <button className="linkbtn" onClick={() => go?.('ajustes')}>Ajustes → Mi ingreso básico</button>.</span></div>
             : <p className="muted">Proporcional al ingreso básico de cada uno: {snap.members.map(m => `${m.display_name} ${fmt(basicForPeriod(snap.incomeBases, m.user_id, p))}`).join(' · ')}.</p> })()}
-          <div className="row"><span>{a.name} pagó</span><strong>{fmt(a.hogarPaid)} <span className="muted">de {fmt(a.hogarDue)}</span></strong></div>
-          <div className="row"><span>{b.name} pagó</span><strong>{fmt(b.hogarPaid)} <span className="muted">de {fmt(b.hogarDue)}</span></strong></div>
+          {[a, b].map(m => { const sent = (snap.settlements ?? []).filter(x => x.from_user === m.user_id && x.date >= p.start && x.date <= p.end).reduce((t, x) => t + Number(x.amount), 0)
+            return <div className="row" key={m.user_id}><span>{m.name} pagó{sent ? <span className="muted xs"> (+ le pagó {fmt(sent)} a su pareja)</span> : null}</span><strong>{fmt(m.hogarPaid + sent)} <span className="muted">de {fmt(m.hogarDue)}</span></strong></div> })}
           {s.transfer
             ? <div className="ok">💸 <strong>{name(s.transfer.from)}</strong> le debe <strong>{fmt(s.transfer.amount)}</strong> a <strong>{name(s.transfer.to)}</strong> para quedar a mano.</div>
             : <div className="ok">✅ Están a mano en los gastos del hogar.</div>}
+          {repo && userId && <Payments snap={snap} repo={repo} userId={userId} period={p} transfer={s.transfer} name={name} onChange={onChange} />}
         </div>
       )}
       {budgets.length > 0 && (
@@ -73,4 +77,30 @@ export function Home({ snap, anchor, setAnchor, go }: { snap: Snapshot; anchor: 
       ))}
     </>
   )
+}
+
+/** Pagos entre ustedes para cruzar cuentas (no son gastos: solo saldan la deuda del hogar). */
+function Payments({ snap, repo, userId, period, transfer, name, onChange }: { snap: Snapshot; repo: Repo; userId: string; period: { start: string; end: string }; transfer: { from: string; to: string; amount: number } | null; name: (id: string) => string; onChange?: () => void }) {
+  const [open, setOpen] = useState(false); const [amt, setAmt] = useState(''); const [date, setDate] = useState(todayStr()); const [note, setNote] = useState(''); const [err, setErr] = useState('')
+  const pays = (snap.settlements ?? []).filter(x => x.date >= period.start && x.date <= period.end)
+  const canPay = transfer && (transfer.from === userId || transfer.to === userId)
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setErr('')
+    const n = parseMoney(amt); if (!n || !transfer) return setErr('Escribe el valor')
+    try { await repo.insert('settlements', { from_user: transfer.from, to_user: transfer.to, amount: n, date, note: note.trim() || null }); setOpen(false); setNote(''); onChange?.() }
+    catch (e) { const m = (e as Error).message; setErr(/settlements/.test(m) ? 'Falta correr el script 005 en Supabase' : m) }
+  }
+  return <>
+    {canPay && !open && <button className="btn secondary block" style={{ marginTop: 10 }} onClick={() => { setAmt(String(Math.round(transfer!.amount))); setOpen(true) }}>
+      {transfer!.from === userId ? `💸 Registrar que le pagué a ${name(transfer!.to)}` : `💸 Registrar que ${name(transfer!.from)} me pagó`}</button>}
+    {open && <form onSubmit={save} style={{ marginTop: 10 }}>
+      <div className="muted xs">Pago de <strong>{name(transfer!.from)}</strong> a <strong>{name(transfer!.to)}</strong>. No se suma como gasto: solo cruza la cuenta.</div>
+      <div className="grid2" style={{ marginTop: 6, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}><input inputMode="decimal" value={amt} onChange={e => setAmt(e.target.value)} placeholder="Valor" /><input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
+      <input style={{ marginTop: 6 }} maxLength={120} value={note} onChange={e => setNote(e.target.value)} placeholder="Nota (ej: mi parte del arriendo)" />
+      <div className="grid2" style={{ marginTop: 6 }}><button type="button" className="btn secondary" onClick={() => setOpen(false)}>Cancelar</button><button className="btn">Guardar pago</button></div>
+    </form>}
+    {err && <div className="err">{err}</div>}
+    {pays.length > 0 && <div style={{ marginTop: 10 }}><div className="muted xs">Pagos entre ustedes este periodo</div>
+      {pays.map(x => <div className="row" key={x.id}><span className="xs">{x.date} · {name(x.from_user)} → {name(x.to_user)}{x.note ? ` · ${x.note}` : ''}</span><span><strong>{fmt(x.amount)}</strong>{x.created_by === userId && <> <button className="linkbtn xs" onClick={async () => { await repo.remove('settlements', x.id); onChange?.() }}>quitar</button></>}</span></div>)}</div>}
+  </>
 }
