@@ -29,9 +29,10 @@ export function Home({ snap, anchor, setAnchor, go, repo, userId, onChange }: { 
         <div className="muted">Resultado del periodo (ambos)</div>
         <div className={'big ' + (s.totalBalance >= 0 ? 'pos' : 'neg')}>{s.totalBalance >= 0 ? 'Sobran ' : 'Faltan '}{fmt(Math.abs(s.totalBalance))}</div>
         <div className="grid2" style={{ marginTop: 10 }}>
-          <div className="tile teal"><div className="lbl">Ingresos</div><div className="val">{fmt(s.totalIncome)}</div></div>
+          <div className="tile teal"><div className="lbl">Ingresos del hogar (nómina)</div><div className="val">{fmt(s.hogarIncome)}</div></div>
           <div className="tile coral"><div className="lbl">Gastos del hogar</div><div className="val">{fmt(s.hogarTotal)}</div></div>
         </div>
+        {s.totalIncome > s.hogarIncome && <div className="row" style={{ marginTop: 6 }}><span className="muted">Otros ingresos personales (extras, primas…)</span><strong>{fmt(s.totalIncome - s.hogarIncome)}</strong></div>}
         {saveRate != null && <div className="row" style={{ marginTop: 6 }}><span className="muted">Tasa de ahorro (ingresos − gastos)</span><strong className={saveRate >= 0 ? 'pos' : 'neg'}>{pct(saveRate)}</strong></div>}
       </div>
       {tr.some(x => x.income || x.expense) && <div className="card"><h2>Últimos 6 meses</h2><TrendChart data={tr} /></div>}
@@ -67,7 +68,8 @@ export function Home({ snap, anchor, setAnchor, go, repo, userId, onChange }: { 
       {s.members.map(m => (
         <div className="card" key={m.user_id}>
           <h2>{m.name}</h2>
-          <div className="row"><span>Ingresos</span><strong className="pos">{fmt(m.income)}</strong></div>
+          <div className="row"><span>Ingresos de nómina (hogar)</span><strong className="pos">{fmt(m.incomeHogar)}</strong></div>
+          {m.incomePersonal > 0 && <div className="row"><span>Otros ingresos personales</span><strong className="pos">{fmt(m.incomePersonal)}</strong></div>}
           <div className="row"><span>Su parte del hogar ({pct(m.share)})</span><strong>−{fmt(m.hogarDue)}</strong></div>
           <div className="row"><span>Gastos personales</span><strong>−{fmt(m.personal)}</strong></div>
           {m.investments !== 0 && <div className="row"><span>Inversiones (compras y gastos − ventas)</span><strong>{m.investments > 0 ? '−' : '+'}{fmt(Math.abs(m.investments))}</strong></div>}

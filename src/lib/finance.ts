@@ -98,13 +98,14 @@ export const round = (n: number) => Math.round(n)
 
 export interface MemberSummary {
   user_id: string; name: string; share: number
-  income: number; personal: number; hogarPaid: number; hogarDue: number; investments: number
+  income: number; incomeHogar: number; incomePersonal: number; personal: number; hogarPaid: number; hogarDue: number; investments: number
   balance: number // income - personal - hogarDue - investments  (sobra > 0, falta < 0)
   settlement: number // hogarPaid - hogarDue (positivo: le deben)
 }
 export interface PeriodSummary {
   period: Period; hogarTotal: number; members: MemberSummary[]
   transfer: { from: string; to: string; amount: number } | null
+  hogarIncome: number
   totalIncome: number; totalBalance: number
   byCategory: { category_id: string | null; total: number }[]
 }
@@ -127,6 +128,7 @@ export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs
   const ms: MemberSummary[] = members.map(m => {
     const mine = t.filter(x => x.user_id === m.user_id)
     const income = mine.filter(x => x.kind === 'ingreso').reduce((a, x) => a + Number(x.amount), 0)
+    const incomeHogar = mine.filter(x => x.kind === 'ingreso' && x.scope === 'hogar').reduce((a, x) => a + Number(x.amount), 0)
     const personal = mine.filter(x => x.kind === 'gasto' && x.scope === 'personal').reduce((a, x) => a + Number(x.amount), 0)
     const hogarPaid = mine.filter(x => x.kind === 'gasto' && x.scope === 'hogar').reduce((a, x) => a + Number(x.amount), 0)
     // Flujo neto de inversiones: compras + gastos − ventas netas del periodo
@@ -136,7 +138,7 @@ export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs
       - units.filter(u => u.status === 'vendida' && u.sale_date && inPeriod(u.sale_date, p) && owner.get(u.investment_id) === m.user_id).reduce((a, u) => a + Number(u.sale_price ?? 0), 0)
     const hogarDue = dues[m.user_id] / 100
     return {
-      user_id: m.user_id, name: m.display_name, share: sh[m.user_id], income, personal, hogarPaid, hogarDue,
+      user_id: m.user_id, name: m.display_name, share: sh[m.user_id], income, incomeHogar, incomePersonal: income - incomeHogar, personal, hogarPaid, hogarDue,
       investments: investmentsSpent, balance: income - personal - hogarDue - investmentsSpent, settlement: Math.round((hogarPaid - hogarDue
         // Pagos entre ustedes: quien paga reduce lo que debe; quien recibe, lo que le deben
         + pp.filter(x => x.from_user === m.user_id).reduce((a, x) => a + Number(x.amount), 0)
@@ -153,7 +155,7 @@ export function summarize(p: Period, members: Member[], bases: IncomeBase[], txs
   for (const x of t) if (x.kind === 'gasto') cats.set(x.category_id, (cats.get(x.category_id) ?? 0) + Number(x.amount))
   return {
     period: p, hogarTotal, members: ms, transfer,
-    totalIncome: ms.reduce((a, m) => a + m.income, 0), totalBalance: ms.reduce((a, m) => a + m.balance, 0),
+    totalIncome: ms.reduce((a, m) => a + m.income, 0), hogarIncome: ms.reduce((a, m) => a + m.incomeHogar, 0), totalBalance: ms.reduce((a, m) => a + m.balance, 0),
     byCategory: [...cats].map(([category_id, total]) => ({ category_id, total })).sort((a, b) => b.total - a.total),
   }
 }

@@ -17,7 +17,7 @@ export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: {
   const hist = snap.household.cycle_history ?? []
   const p = currentPeriod(hist, anchor)
   const inP = snap.transactions.filter(t => inPeriod(t.date, p))
-  const list = view === 'hogar' ? inP.filter(t => t.kind === 'gasto' && t.scope === 'hogar') : inP.filter(t => t.user_id === view && (t.kind === 'ingreso' || t.scope === 'personal'))
+  const list = view === 'hogar' ? inP.filter(t => t.scope === 'hogar') : inP.filter(t => t.user_id === view && t.scope === 'personal')
   const sum = (xs: typeof list) => xs.reduce((a, t) => a + Number(t.amount), 0)
   const pays = (snap.settlements ?? []).filter(x => inPeriod(x.date, p))
   const name = (id: string) => snap.members.find(m => m.user_id === id)?.display_name ?? '—'
@@ -40,9 +40,9 @@ export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: {
       </div>
       <div className="grid2" style={{ marginBottom: 12 }}>
         {view === 'hogar'
-          ? <><div className="tile coral"><div className="lbl">Gastos compartidos</div><div className="val">{fmt(sum(list))}</div></div>
-              <div className="tile teal"><div className="lbl">Pagos entre ustedes</div><div className="val">{fmt(pays.reduce((a, x) => a + Number(x.amount), 0))}</div></div></>
-          : <><div className="tile teal"><div className="lbl">Ingresos</div><div className="val">{fmt(sum(list.filter(t => t.kind === 'ingreso')))}</div></div>
+          ? <><div className="tile teal"><div className="lbl">Ingresos de nómina</div><div className="val">{fmt(sum(list.filter(t => t.kind === 'ingreso')))}</div></div>
+              <div className="tile coral"><div className="lbl">Gastos compartidos</div><div className="val">{fmt(sum(list.filter(t => t.kind === 'gasto')))}</div></div></>
+          : <><div className="tile teal"><div className="lbl">Otros ingresos (extras)</div><div className="val">{fmt(sum(list.filter(t => t.kind === 'ingreso')))}</div></div>
               <div className="tile sun"><div className="lbl">Gastos personales</div><div className="val">{fmt(sum(list.filter(t => t.kind === 'gasto')))}</div></div></>}
       </div>
       <div className="card">
@@ -52,7 +52,7 @@ export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: {
             <div className="ic">{cat(t.category_id)?.icon ?? '•'}</div>
             <div className="body">
               <div>{t.recurring_id ? '📌 ' : ''}{t.description || cat(t.category_id)?.name || 'Movimiento'}</div>
-              <div className="muted xs">{t.date} · {t.kind === 'ingreso' ? 'Recibió' : 'Pagó'} {name(t.user_id)} · <span className={'chip ' + (t.kind === 'ingreso' ? 'ingreso' : t.scope)}>{t.kind === 'ingreso' ? 'Ingreso' : t.scope === 'hogar' ? 'Hogar' : 'Personal'}</span></div>
+              <div className="muted xs">{t.date} · {t.kind === 'ingreso' ? 'Recibió' : 'Pagó'} {name(t.user_id)} · <span className={'chip ' + (t.kind === 'ingreso' ? 'ingreso' : t.scope)}>{t.kind === 'ingreso' ? (t.scope === 'hogar' ? 'Nómina' : 'Ingreso extra') : t.scope === 'hogar' ? 'Hogar' : 'Personal'}</span></div>
             </div>
             <div className="center">
               <strong className={t.kind === 'ingreso' ? 'pos' : ''}>{t.kind === 'ingreso' ? '+' : '−'}{fmt(t.amount)}</strong>

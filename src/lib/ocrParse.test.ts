@@ -25,7 +25,7 @@ TOTAL DEVENGADO 3.600.000
 NETO A PAGAR $ 3.320.000`
   it('lee neto, básico y fecha', () => {
     const s = parseDocument(t)
-    expect(s).toMatchObject({ kind: 'ingreso', amount: 3500000, net: 3320000, basicSalary: 7000000, categoryName: 'Salario', date: '2026-11-30' })
+    expect(s).toMatchObject({ kind: 'ingreso', scope: 'hogar', amount: 3500000, extras: 100000, net: 3320000, basicSalary: 7000000, categoryName: 'Salario', date: '2026-11-30' })
   })
 })
 describe('factura de servicio', () => {
@@ -50,7 +50,7 @@ describe('revisión Codex', () => {
 describe('nómina: solo el básico del periodo, sin extras', () => {
   it('mensual sin línea de quincena: toma el básico, no horas extra', () => {
     const s = parseDocument('Desprendible de nómina\nPeriodo: 01/11/2026 al 30/11/2026\nSalario básico 2.500.000\nHoras extra 300.000\nBonificación 200.000\nNeto a pagar 2.800.000')
-    expect(s).toMatchObject({ amount: 2500000, basicSalary: 2500000, net: 2800000 })
+    expect(s).toMatchObject({ amount: 2500000, basicSalary: 2500000, net: 2800000, extras: 500000 })
   })
   it('quincena con solo el básico mensual: toma la mitad', () => {
     const s = parseDocument('Nómina\nPeriodo del 01/12/2026 al 15/12/2026\nSalario básico 4.000.000\nRecargo nocturno 150.000\nNeto a pagar 2.050.000')
@@ -58,3 +58,18 @@ describe('nómina: solo el básico del periodo, sin extras', () => {
   })
   it('sin básico: usa el neto', () => { expect(parseDocument('Nómina\nNeto a pagar 1.800.000').amount).toBe(1800000) })
 })
+
+describe('descuentos del desprendible', () => {
+  it('salud y pensión como gastos personales; no confunde devengados', () => {
+    const s = parseDocument('Nómina\nPeriodo: 16/11/2026 al 30/11/2026\nSALARIO BASICO 7.000.000\nDEVENGADOS\nSueldo quincena 3.500.000\nComisiones 400.000\nAuxilio educativo 200.000\nDEDUCCIONES\nSalud 4% 156.000\nPension 4% 156.000\nFondo de solidaridad 1% 39.000\nLibranza Banco 250.000\nPóliza de vida 45.000\nTOTAL DEDUCCIONES 646.000\nNETO A PAGAR 3.299.000')
+    expect(s.deductions).toEqual([
+      { label: 'Salud (EPS)', amount: 156000, categoryName: 'Seguridad social' },
+      { label: 'Pensión', amount: 156000, categoryName: 'Pensión' },
+      { label: 'Fondo de solidaridad', amount: 39000, categoryName: 'Pensión' },
+      { label: 'Préstamo / libranza', amount: 250000, categoryName: 'Otros' },
+      { label: 'Seguro', amount: 45000, categoryName: 'Seguros' },
+    ])
+    expect(s.extras).toBe(600000)
+  })
+})
+

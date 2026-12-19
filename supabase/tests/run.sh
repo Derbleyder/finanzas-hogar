@@ -13,3 +13,4 @@ psql -q -v ON_ERROR_STOP=1 -d $DB -f fijos_test.sql
 psql -q -v ON_ERROR_STOP=1 -d $DB -f animales_test.sql
 psql -q -v ON_ERROR_STOP=1 -d $DB -f mejoras_test.sql
 psql -q -v ON_ERROR_STOP=1 -d $DB -f pagos_test.sql
+psql -q -v ON_ERROR_STOP=1 -d $DB -f ingresos_test.sql

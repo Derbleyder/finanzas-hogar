@@ -46,12 +46,18 @@ export class SupabaseRepo implements Repo {
     const checks: [string, string, string, string][] = [
       ['Movimientos', '001', 'transactions', 'id'], ['Categorías', '001', 'categories', 'id'], ['Inversiones', '001', 'investments', 'id'],
       ['Gastos fijos', '002', 'recurring_items', 'id'], ['Animales', '003', 'investment_units', 'mother_id'], ['Tratamientos por animal', '003', 'investment_expense_units', 'unit_id'],
-      ['Presupuestos', '004', 'categories', 'monthly_budget'], ['Pesajes', '004', 'unit_weights', 'id'], ['Próximas aplicaciones', '004', 'investment_expenses', 'next_due'], ['Pagos entre ustedes', '005', 'settlements', 'id'],
+      ['Presupuestos', '004', 'categories', 'monthly_budget'], ['Pesajes', '004', 'unit_weights', 'id'], ['Próximas aplicaciones', '004', 'investment_expenses', 'next_due'], ['Pagos entre ustedes', '005', 'settlements', 'id'], 
     ]
-    return Promise.all(checks.map(async ([item, script, table, col]) => {
+    const base = await Promise.all(checks.map(async ([item, script, table, col]) => {
       const { error } = await this.sb.from(table).select(col).limit(1)
       return { item, script, ok: !error, detail: error?.message }
     }))
+    // Scripts que solo agregan categorías: se reconocen por una categoría que crean
+    const cat = async (item: string, script: string, name: string) => {
+      const { data, error } = await this.sb.from('categories').select('id').eq('name', name).limit(1)
+      return { item, script, ok: !error && !!data?.length, detail: error?.message }
+    }
+    return [...base, await cat('Categorías Pensión, Parafiscales, Gym, Seguros y Educación', '006', 'Educación'), await cat('Ingresos del hogar (nómina) y extras', '007', 'Comisiones')]
   }
   async resetPassword(email: string) {
     const { error } = await this.sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })
@@ -219,15 +225,15 @@ export class DemoRepo implements Repo {
       c('Luz', 'gasto', 'hogar', '💡'), c('Agua', 'gasto', 'hogar', '🚰'), c('Gas', 'gasto', 'hogar', '🔥'), c('Internet', 'gasto', 'hogar', '📶'),
       c('Arriendo', 'gasto', 'hogar', '🏠'), c('Administración', 'gasto', 'hogar', '🏢'), c('Mercado', 'gasto', 'hogar', '🛒'), c('Mascotas', 'gasto', 'hogar', '🐾'),
       c('Transporte', 'gasto', 'personal', '🚌'), c('Salud', 'gasto', 'personal', '🩺'), c('Ropa', 'gasto', 'personal', '👕'), c('Celular', 'gasto', 'personal', '📱'),
-      c('Ocio', 'gasto', 'personal', '🎉'), c('Pensión', 'gasto', 'personal', '👴'), c('Parafiscales', 'gasto', 'personal', '🧾'), c('Gym', 'gasto', 'personal', '🏋️'), c('Otros', 'gasto', 'personal', '•'),
-      c('Salario', 'ingreso', 'personal', '💼'), c('Prima / bono', 'ingreso', 'personal', '🎁'), c('Venta inversión', 'ingreso', 'personal', '📈'), c('Otros ingresos', 'ingreso', 'personal', '➕'),
+      c('Ocio', 'gasto', 'personal', '🎉'), c('Pensión', 'gasto', 'personal', '👴'), c('Parafiscales', 'gasto', 'personal', '🧾'), c('Gym', 'gasto', 'personal', '🏋️'), c('Seguridad social', 'gasto', 'personal', '🏥'), c('Ahorro', 'gasto', 'personal', '🐷'), c('Seguros', 'gasto', 'personal', '🛡️'), c('Educación', 'gasto', 'personal', '🎓'), c('Otros', 'gasto', 'personal', '•'),
+      c('Salario', 'ingreso', 'hogar', '💼'), c('Comisiones', 'ingreso', 'personal', '💰'), c('Horas extra', 'ingreso', 'personal', '⏱️'), c('Primas', 'ingreso', 'personal', '🎁'), c('Prima / bono', 'ingreso', 'personal', '🎁'), c('Venta inversión', 'ingreso', 'personal', '📈'), c('Otros ingresos', 'ingreso', 'personal', '➕'),
     ]
     this.save(db)
   }
   async joinHousehold() { throw new Error('En modo demo no se puede unir a otro hogar') }
   async addTransaction(tx: NewTx, basic: number | null) {
     if (basic != null && (basic <= 0 || tx.kind !== 'ingreso')) throw new Error('Ingreso básico inválido')
-    await this.insert('transactions', { ...tx, scope: tx.kind === 'ingreso' ? 'personal' : tx.scope, is_basic_income: basic != null, created_by: 'demo-user' })
+    await this.insert('transactions', { ...tx, is_basic_income: basic != null, created_by: 'demo-user' })
     if (basic != null) {
       const db = this.db(); const ex = (db.income_bases ?? []).find(b => b.user_id === tx.user_id && b.effective_from === tx.date)
       if (ex) await this.update('income_bases', { id: ex.id }, { amount: basic })

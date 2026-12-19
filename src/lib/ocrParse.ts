@@ -7,6 +7,10 @@ export interface OcrSuggestion {
   amount: number | null
   basicSalary: number | null
   net?: number | null
+  /** Otros devengados del desprendible (primas, comisiones, extras, bonos, auxilios): ingreso personal */
+  extras?: number | null
+  /** Descuentos del desprendible (salud, pensión, préstamos…): gastos personales de quien recibe la nómina */
+  deductions?: { label: string; amount: number; categoryName: string }[]
   date: string | null
   categoryName: string | null
   description: string
@@ -79,6 +83,37 @@ const BILL_HINTS: [RegExp, string][] = [
   [/supermercado|exito|d1|ara|jumbo|olimpica|carulla|makro/, 'Mercado'],
 ]
 
+const DEDUCCIONES: [RegExp, string, string][] = [
+  [/\b(salud|eps)\b/, 'Salud (EPS)', 'Seguridad social'],
+  [/fondo\s*de\s*solidaridad|solidaridad\s*pensional/, 'Fondo de solidaridad', 'Pensión'],
+  [/\b(pension|afp)\b/, 'Pensión', 'Pensión'],
+  [/retencion|rete\s*fuente|retefuente/, 'Retención en la fuente', 'Otros'],
+  [/prestamo|libranza|credito/, 'Préstamo / libranza', 'Otros'],
+  [/cooperativa|fondo\s*de\s*empleados/, 'Fondo de empleados', 'Ahorro'],
+  [/aporte\s*voluntario|ahorro|afc/, 'Ahorro voluntario', 'Ahorro'],
+  [/embargo/, 'Embargo', 'Otros'],
+  [/medicina\s*prepagada|prepagada/, 'Medicina prepagada', 'Seguridad social'],
+  [/poliza|seguro/, 'Seguro', 'Seguros'],
+  [/educacion|universidad|colegio|matricula|auxilio\s*educativo/, 'Educación', 'Educación'],
+]
+/** Descuentos del desprendible: renglones bajo "Deducciones" o con nombres típicos (salud, pensión…). */
+function findDeductions(lines: string[]) {
+  const n = lines.map(norm)
+  const start = n.findIndex(l => /deduccion|descuento/.test(l) && !/total/.test(l))
+  const end = n.findIndex((l, i) => i > start && /neto|total\s*deduc|total\s*descuento|total\s*a\s*pagar/.test(l))
+  const out: { label: string; amount: number; categoryName: string }[] = []
+  n.forEach((l, i) => {
+    if (/total|neto|devengad|basico|sueldo|salario/.test(l)) return
+    const inBlock = start >= 0 && i > start && (end < 0 || i < end)
+    const m = DEDUCCIONES.find(([re]) => re.test(l))
+    // Si el desprendible tiene sección de deducciones, solo se toma lo de esa sección (un "auxilio educativo" devengado no es descuento)
+    if (start >= 0 ? !inBlock : !m) return
+    const amount = moneyInLine(lines[i]); if (amount == null) return
+    out.push({ label: m ? m[1] : lines[i].replace(/[$\d.,%\s]+$/, '').trim().slice(0, 60) || 'Descuento', amount, categoryName: m ? m[2] : 'Otros' })
+  })
+  return out
+}
+
 /** Días del periodo de pago ("Periodo: 16/11/2026 al 30/11/2026"), o null. */
 function periodDays(lines: string[]): number | null {
   for (const l of lines) {
@@ -106,8 +141,18 @@ export function parseDocument(text: string): OcrSuggestion {
       /(sueldo|salario)\s*(basico\s*)?(devengado|del\s*periodo|ordinario|del\s*mes|mensual)/])
     const days = periodDays(lines)
     const base = earned ?? (basic != null && days != null && days <= 16 ? Math.round(basic / 2) : basic)
-    // Se registra solo el ingreso de nómina (básico del periodo); si no aparece, el neto
-    return { kind: 'ingreso', scope: 'personal', amount: base ?? net, basicSalary: basic, net, date, categoryName: 'Salario', description: base ? 'Nómina: salario básico' : 'Nómina (desprendible)' }
+    // Lo demás devengado (primas, comisiones, horas extra, bonos…) va aparte como ingreso personal
+    const totalDev = findAmount(lines, [/total\s*devengad/, /total\s*ingresos/])
+    let extras: number | null = null
+    if (base != null && totalDev != null && totalDev > base) extras = Math.round(totalDev - base)
+    else if (base != null) {
+      const kw = /(prima|comision|hora[s]?\s*extra|extra[s]?\b|recargo|bonificacion|bono|incentivo|auxilio|vacaciones)/
+      const sum = lines.filter(l => kw.test(norm(l)) && !/total|deduc|descuento/.test(norm(l))).map(moneyInLine).filter((v): v is number => v != null).reduce((a, v) => a + v, 0)
+      extras = sum > 0 ? Math.round(sum) : null
+    }
+    const deductions = findDeductions(lines)
+    // Ingreso del hogar = solo el salario básico del periodo; si no aparece, el neto
+    return { kind: 'ingreso', scope: base ? 'hogar' : 'personal', amount: base ?? net, basicSalary: basic, net, extras, deductions, date, categoryName: 'Salario', description: base ? 'Nómina: salario básico' : 'Nómina (desprendible)' }
   }
   let categoryName: string | null = null
   for (const [re, name] of BILL_HINTS) if (re.test(n)) { categoryName = name; break }
