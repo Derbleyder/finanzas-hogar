@@ -17,6 +17,7 @@ export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapsho
   const [err, setErr] = useState(''); const [info, setInfo] = useState(''); const [busy, setBusy] = useState(false)
   const [ocr, setOcr] = useState<number | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const camRef = useRef<HTMLInputElement>(null)
   const [sent, setSent] = useState<string | null>(null)
   const cats = snap.categories.filter(c => c.kind === kind)
 
@@ -29,11 +30,12 @@ export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapsho
 
   async function onFile(f: File | undefined) {
     if (!f) return
-    if (!f.type.startsWith('image/') || f.size > 15_000_000) return setErr('Usa una foto (JPG/PNG) de menos de 15 MB')
+    const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name)
+    if ((!f.type.startsWith('image/') && !isPdf) || f.size > 15_000_000) return setErr('Usa una foto (JPG/PNG) o un PDF de menos de 15 MB')
     setErr(''); setInfo(''); setOcr(0)
     try {
-      const { readImage } = await import('../lib/ocr')
-      const text = await readImage(f, p => setOcr(p))
+      const { readImage, readPdf } = await import('../lib/ocr')
+      const text = isPdf ? await readPdf(f, p => setOcr(p)) : await readImage(f, p => setOcr(p))
       const s = parseDocument(text)
       changeKind(s.kind)
       setScope(s.scope)
@@ -47,7 +49,9 @@ export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapsho
         const cur = basicIncomeAt(snap.incomeBases, userId, s.date ?? date)
         setUpdBasic(Math.round(s.basicSalary) !== Math.round(cur))
       }
-      setInfo(s.amount ? 'Leí el documento. Revisa los datos antes de guardar.' : 'No encontré el valor. Escríbelo a mano.')
+      setInfo(!s.amount ? 'No encontré el valor. Escríbelo a mano.'
+        : s.kind === 'ingreso' && s.basicSalary ? `Registré solo el sueldo básico de este pago: ${fmt(s.amount)}, sin extras, bonos ni auxilios (básico mensual ${fmt(s.basicSalary)}${s.net ? `, neto del desprendible ${fmt(s.net)}` : ''}). Revisa antes de guardar.`
+        : 'Leí el documento. Revisa los datos antes de guardar.')
     } catch (e) { setErr('No pude leer la imagen: ' + (e as Error).message) } finally { setOcr(null) }
   }
 
@@ -95,10 +99,15 @@ export function TxForm({ snap, repo, userId, onClose, onSaved }: { snap: Snapsho
     <div className="sheet-bg" onClick={onClose}>
       <form className="sheet" onClick={e => e.stopPropagation()} onSubmit={save}>
         <div className="row"><h3>Nuevo movimiento</h3><button type="button" className="linkbtn" onClick={onClose}>Cerrar</button></div>
-        <button type="button" className="btn secondary block" style={{ marginTop: 4 }} onClick={() => fileRef.current?.click()} disabled={ocr != null}>
-          {ocr != null ? `Leyendo… ${Math.round(ocr * 100)}%` : '📷 Leer desprendible o factura'}
-        </button>
-        <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={e => { void onFile(e.target.files?.[0]); e.target.value = '' }} />
+        {ocr != null
+          ? <div className="ok center">Leyendo documento… {Math.round(ocr * 100)}%</div>
+          : <><div className="muted xs" style={{ marginTop: 4 }}>Leer desprendible o factura:</div>
+            <div className="grid2" style={{ marginTop: 4 }}>
+              <button type="button" className="btn secondary" onClick={() => camRef.current?.click()}>📷 Tomar foto</button>
+              <button type="button" className="btn secondary" onClick={() => fileRef.current?.click()}>📎 Cargar archivo</button>
+            </div></>}
+        <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e => { void onFile(e.target.files?.[0]); e.target.value = '' }} />
+        <input ref={fileRef} type="file" accept="image/*,application/pdf,.pdf" hidden onChange={e => { void onFile(e.target.files?.[0]); e.target.value = '' }} />
         {info && <div className="ok">{info}</div>}
         <label className="f">Tipo</label>
         <div className="seg"><button type="button" className={kind === 'gasto' ? 'on' : ''} onClick={() => changeKind('gasto')}>Gasto</button><button type="button" className={kind === 'ingreso' ? 'on' : ''} onClick={() => changeKind('ingreso')}>Ingreso</button></div>

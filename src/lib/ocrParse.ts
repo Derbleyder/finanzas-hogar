@@ -6,6 +6,7 @@ export interface OcrSuggestion {
   scope: Scope
   amount: number | null
   basicSalary: number | null
+  net?: number | null
   date: string | null
   categoryName: string | null
   description: string
@@ -78,6 +79,16 @@ const BILL_HINTS: [RegExp, string][] = [
   [/supermercado|exito|d1|ara|jumbo|olimpica|carulla|makro/, 'Mercado'],
 ]
 
+/** Días del periodo de pago ("Periodo: 16/11/2026 al 30/11/2026"), o null. */
+function periodDays(lines: string[]): number | null {
+  for (const l of lines) {
+    if (!/periodo|del\s.+\sal\s/.test(norm(l))) continue
+    const ds = [...l.matchAll(/\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}/g)].map(m => findDate(m[0])).filter(Boolean) as string[]
+    if (ds.length >= 2) return Math.round((Date.parse(ds[1]) - Date.parse(ds[0])) / 864e5) + 1
+  }
+  return null
+}
+
 export function parseDocument(text: string): OcrSuggestion {
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
   const n = norm(text)
@@ -90,7 +101,13 @@ export function parseDocument(text: string): OcrSuggestion {
     date = (payLine && findDate(payLine)) || (alMatch && findDate(alMatch[1])) || date
     const net = findAmount(lines, [/neto\s*a\s*pagar/, /total\s*a\s*pagar/, /neto\s*pagado/, /valor\s*neto/, /\bneto\b/, /total\s*devengado/])
     const basic = findAmount(lines, [/(salario|sueldo)\s*basico/, /basico/, /(salario|sueldo)\b/])
-    return { kind: 'ingreso', scope: 'personal', amount: net ?? basic, basicSalary: basic, date, categoryName: 'Salario', description: 'Nómina (desprendible)' }
+    // Lo devengado como sueldo en ESTE pago (ej. "Sueldo quincena 3.500.000"), sin extras, bonos, recargos ni auxilios
+    const earned = findAmount(lines, [/(sueldo|salario)\s*(basico\s*)?(de\s*la\s*)?quincena/, /(sueldo|salario)\s*(basico\s*)?quincenal/, /basico\s*(quincenal|devengado|del\s*periodo)/,
+      /(sueldo|salario)\s*(basico\s*)?(devengado|del\s*periodo|ordinario|del\s*mes|mensual)/])
+    const days = periodDays(lines)
+    const base = earned ?? (basic != null && days != null && days <= 16 ? Math.round(basic / 2) : basic)
+    // Se registra solo el ingreso de nómina (básico del periodo); si no aparece, el neto
+    return { kind: 'ingreso', scope: 'personal', amount: base ?? net, basicSalary: basic, net, date, categoryName: 'Salario', description: base ? 'Nómina: salario básico' : 'Nómina (desprendible)' }
   }
   let categoryName: string | null = null
   for (const [re, name] of BILL_HINTS) if (re.test(n)) { categoryName = name; break }

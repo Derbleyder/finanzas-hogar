@@ -25,7 +25,7 @@ TOTAL DEVENGADO 3.600.000
 NETO A PAGAR $ 3.320.000`
   it('lee neto, básico y fecha', () => {
     const s = parseDocument(t)
-    expect(s).toMatchObject({ kind: 'ingreso', amount: 3320000, basicSalary: 7000000, categoryName: 'Salario', date: '2026-11-30' })
+    expect(s).toMatchObject({ kind: 'ingreso', amount: 3500000, net: 3320000, basicSalary: 7000000, categoryName: 'Salario', date: '2026-11-30' })
   })
 })
 describe('factura de servicio', () => {
@@ -45,4 +45,16 @@ describe('revisión Codex', () => {
   it('rechaza fechas imposibles', () => { expect(findDate('31/02/2026')).toBeNull(); expect(findDate('2026-12-08')).toBe('2026-12-08') })
   it('rechaza negativos', () => { expect(parseMoney('-100000')).toBeNull() })
   it('nómina con tildes', () => { expect(parseDocument('Nómina\nSalario básico 2.000.000\nNeto a pagar 1.800.000').basicSalary).toBe(2000000) })
+})
+
+describe('nómina: solo el básico del periodo, sin extras', () => {
+  it('mensual sin línea de quincena: toma el básico, no horas extra', () => {
+    const s = parseDocument('Desprendible de nómina\nPeriodo: 01/11/2026 al 30/11/2026\nSalario básico 2.500.000\nHoras extra 300.000\nBonificación 200.000\nNeto a pagar 2.800.000')
+    expect(s).toMatchObject({ amount: 2500000, basicSalary: 2500000, net: 2800000 })
+  })
+  it('quincena con solo el básico mensual: toma la mitad', () => {
+    const s = parseDocument('Nómina\nPeriodo del 01/12/2026 al 15/12/2026\nSalario básico 4.000.000\nRecargo nocturno 150.000\nNeto a pagar 2.050.000')
+    expect(s.amount).toBe(2000000)
+  })
+  it('sin básico: usa el neto', () => { expect(parseDocument('Nómina\nNeto a pagar 1.800.000').amount).toBe(1800000) })
 })
