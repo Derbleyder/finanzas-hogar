@@ -159,3 +159,6 @@ begin
   update public.households set join_code = c, join_code_expires_at = now() + interval '7 days' where id = h;
   return c;
 end $$;
+
+-- Que la API vea los cambios de inmediato
+notify pgrst, 'reload schema';

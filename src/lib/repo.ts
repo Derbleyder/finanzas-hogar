@@ -74,13 +74,13 @@ export class SupabaseRepo implements Repo {
     const optional = async (t: string) => { const r = await q(t); return r.error ? [] : r.data! }
     const [hh, members, ib, cats, txs, invs, ie, rec, units, eu, uw] = await Promise.all([
       this.sb.from('households').select('*').eq('id', h).single(),
-      q('members'), q('income_bases'), q('categories'), q('transactions', 'date'), q('investments', 'purchase_date'), q('investment_expenses', 'date'), q('recurring_items'),
+      q('members'), q('income_bases'), q('categories'), q('transactions', 'date'), q('investments', 'purchase_date'), q('investment_expenses', 'date'), optional('recurring_items'),
       optional('investment_units'), optional('investment_expense_units'), optional('unit_weights'),
     ])
-    for (const r of [hh, members, ib, cats, txs, invs, ie, rec]) if (r.error) throw new Error(traducir(r.error.message))
+    for (const r of [hh, members, ib, cats, txs, invs, ie]) if (r.error) throw new Error(traducir(r.error.message))
     return {
       household: hh.data, members: members.data!, incomeBases: ib.data!, categories: cats.data!,
-      transactions: txs.data!, investments: invs.data!, investmentExpenses: ie.data!, recurringItems: rec.data!, investmentUnits: units, expenseUnits: eu, unitWeights: uw,
+      transactions: txs.data!, investments: invs.data!, investmentExpenses: ie.data!, recurringItems: rec, investmentUnits: units, expenseUnits: eu, unitWeights: uw,
     }
   }
   async createHousehold(name: string, displayName: string) {

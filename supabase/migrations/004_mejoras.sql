@@ -75,3 +75,6 @@ begin
 end $$;
 revoke all on function public.mark_next_done(uuid, boolean) from public, anon;
 grant execute on function public.mark_next_done(uuid, boolean) to authenticated;
+
+-- Que la API vea los cambios de inmediato
+notify pgrst, 'reload schema';

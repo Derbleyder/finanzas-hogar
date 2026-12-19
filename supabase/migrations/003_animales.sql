@@ -132,3 +132,6 @@ do $$ begin
     exception when duplicate_object then null; end;
   end if;
 end $$;
+
+-- Que la API vea los cambios de inmediato
+notify pgrst, 'reload schema';
