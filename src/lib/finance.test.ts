@@ -194,3 +194,18 @@ describe('mejoras', () => {
     expect(u.map(x => [x.e.id, x.days])).toEqual([['b', -10], ['a', 9]])
   })
 })
+
+import { basicForPeriod } from './finance'
+describe('reparto con básico registrado a mitad de periodo', () => {
+  const p = periodFor('2026-12-18', 1)
+  const ms = members
+  it('básico registrado hoy rige el periodo actual', () => {
+    const bs = [{ id: 'x', user_id: A, amount: 7_000_000, effective_from: '2026-12-18' }, { id: 'y', user_id: B, amount: 3_000_000, effective_from: '2026-12-18' }]
+    expect(basicForPeriod(bs, A, p)).toBe(7_000_000)
+    expect(shares(ms, bs, p)[A]).toBeCloseTo(0.7)
+  })
+  it('si a uno le falta el básico, 50/50 (no 100/0)', () => {
+    expect(shares(ms, [{ id: 'x', user_id: A, amount: 7_000_000, effective_from: '2026-12-01' }], p)[A]).toBe(0.5)
+  })
+})
+

@@ -1,5 +1,5 @@
 import type { Snapshot } from '../lib/types'
-import { budgetLevel, budgetRows, fmt, payDatesIn, pct, summarize, todayStr, trend, upcoming } from '../lib/finance'
+import { basicForPeriod, budgetLevel, budgetRows, fmt, payDatesIn, pct, summarize, todayStr, trend, upcoming } from '../lib/finance'
 import { BudgetBar, TrendChart } from './Charts'
 import { PeriodNav, currentPeriod } from './Period'
 
@@ -37,7 +37,9 @@ export function Home({ snap, anchor, setAnchor, go }: { snap: Snapshot; anchor: 
           <h2>Reparto del hogar</h2>
           <div className="row"><span>{a.name} {pct(a.share)}</span><span>{pct(b.share)} {b.name}</span></div>
           <div className="bar" aria-label="reparto"><span style={{ width: `${a.share * 100}%` }} /></div>
-          <p className="muted">Según el ingreso básico de cada uno vigente al inicio del periodo.</p>
+          {(() => { const missing = snap.members.filter(m => !basicForPeriod(snap.incomeBases, m.user_id, p)); return missing.length
+            ? <div className="alert near" style={{ marginTop: 8 }}>⚠️ <span>Falta el ingreso básico de <strong>{missing.map(m => m.display_name).join(' y ')}</strong>, por eso el reparto está 50/50. Cada uno lo registra en <button className="linkbtn" onClick={() => go?.('ajustes')}>Ajustes → Mi ingreso básico</button>.</span></div>
+            : <p className="muted">Proporcional al ingreso básico de cada uno: {snap.members.map(m => `${m.display_name} ${fmt(basicForPeriod(snap.incomeBases, m.user_id, p))}`).join(' · ')}.</p> })()}
           <div className="row"><span>{a.name} pagó</span><strong>{fmt(a.hogarPaid)} <span className="muted">de {fmt(a.hogarDue)}</span></strong></div>
           <div className="row"><span>{b.name} pagó</span><strong>{fmt(b.hogarPaid)} <span className="muted">de {fmt(b.hogarDue)}</span></strong></div>
           {s.transfer

@@ -77,12 +77,20 @@ export function basicIncomeAt(bases: IncomeBase[], userId: string, date: string)
   for (const b of bases) if (b.user_id === userId && b.effective_from <= date && (!best || b.effective_from > best.effective_from)) best = b
   return best ? Number(best.amount) : 0
 }
-/** Porcentaje que asume cada integrante en el periodo (suma 1). Si nadie tiene básico, partes iguales. */
+/** Básico que rige el periodo: el vigente al inicio; si se registró después de iniciar, el primero registrado dentro del periodo. */
+export function basicForPeriod(bases: IncomeBase[], userId: string, p: Period): number {
+  const atStart = basicIncomeAt(bases, userId, p.start)
+  if (atStart) return atStart
+  const inside = bases.filter(b => b.user_id === userId && b.effective_from > p.start && b.effective_from <= p.end).sort((a, b) => a.effective_from.localeCompare(b.effective_from))[0]
+  return inside ? Number(inside.amount) : 0
+}
+/** Porcentaje que asume cada integrante en el periodo (suma 1). Si a alguien le falta el básico, partes iguales (se avisa en Inicio). */
 export function shares(members: Member[], bases: IncomeBase[], p: Period): Record<string, number> {
-  const inc = members.map(m => basicIncomeAt(bases, m.user_id, p.start))
+  const inc = members.map(m => basicForPeriod(bases, m.user_id, p))
   const total = inc.reduce((a, b) => a + b, 0)
+  const complete = inc.every(x => x > 0)
   const out: Record<string, number> = {}
-  members.forEach((m, i) => { out[m.user_id] = total > 0 ? inc[i] / total : 1 / members.length })
+  members.forEach((m, i) => { out[m.user_id] = complete && total > 0 ? inc[i] / total : 1 / members.length })
   return out
 }
 
