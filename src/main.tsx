@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App'
+import { Background } from './ui/Background'
 import { makeRepo } from './lib/repo'
 import { registerSW } from 'virtual:pwa-register'
 
@@ -21,6 +22,7 @@ window.addEventListener('load', () => setTimeout(() => sessionStorage.removeItem
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <Background />
     <App repo={makeRepo()} />
   </StrictMode>,
 )

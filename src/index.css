@@ -82,3 +82,7 @@ nav.tabs button.on { color: var(--teal); font-weight: 600; }
 .hbar-track { height: 10px; margin-top: 4px; }
 .hbar-track span { display: block; height: 100%; min-width: 4px; background: var(--coral); border-radius: 0 4px 4px 0; }
 .hbar-items { margin-top: 6px; padding-left: 10px; border-left: 3px solid var(--coral-soft); }
+.bgphoto { position: fixed; inset: 0; z-index: -1; background-size: cover; background-position: center; }
+.thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.thumbs div { position: relative; width: 72px; height: 96px; border-radius: 10px; background-size: cover; background-position: center; border: 1px solid var(--line); }
+.thumbs button { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--red); color: #fff; font-size: 14px; line-height: 24px; padding: 0; cursor: pointer; }

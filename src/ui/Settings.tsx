@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Repo, User } from '../lib/repo'
+import { loadBg, MAX_PHOTOS, saveBg, shrinkPhoto } from '../lib/background'
+import type { BgSettings } from '../lib/background'
 import type { Snapshot } from '../lib/types'
 import { basicIncomeAt, fmt, todayStr } from '../lib/finance'
 import { parseMoney } from '../lib/ocrParse'
@@ -80,6 +82,7 @@ export function Settings({ snap, repo, user, onChange }: { snap: Snapshot; repo:
         {snap.members.length === 2 && <p className="muted">Integrantes: {snap.members.map(m => m.display_name).join(' y ')}</p>}
       </div>
       {msg && <div className="ok">{msg}</div>}{err && <div className="err">{err}</div>}
+      <BackgroundSettings />
       <div className="card">
         <h2>🔔 Avisos</h2>
         <p className="muted">Te avisamos cuando tu pareja registre algo (con la app abierta o en segundo plano).</p>
@@ -161,4 +164,35 @@ function NewCategory({ repo, onChange }: { repo: Repo; onChange: () => void }) {
     <button className="btn secondary block" style={{ marginTop: 8 }} onClick={add}>Crear categoría</button>
     {msg && <div className="ok">{msg}</div>}{err && <div className="err">{err}</div>}
   </div>
+}
+
+function BackgroundSettings() {
+  const [s, setS] = useState(loadBg)
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
+  const ref = useRef<HTMLInputElement>(null)
+  const put = (n: BgSettings) => { try { saveBg(n); setS(n); setErr('') } catch (e) { setErr((e as Error).message) } }
+  async function add(files: FileList | null) {
+    if (!files?.length) return
+    setBusy(true); setErr('')
+    try {
+      const room = MAX_PHOTOS - s.photos.length
+      const imgs = await Promise.all([...files].slice(0, room).map(shrinkPhoto))
+      put({ ...s, photos: [...s.photos, ...imgs] })
+    } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="card">
+      <h2>🖼️ Fondo</h2>
+      <p className="muted">Pon hasta {MAX_PHOTOS} fotos; cada vez que abras la app sale una. Se guardan solo en este celular.</p>
+      {s.photos.length > 0 && <div className="thumbs">{s.photos.map((p, i) => <div key={i} style={{ backgroundImage: `url("${p}")` }}><button type="button" aria-label="Quitar foto" onClick={() => put({ ...s, photos: s.photos.filter((_, j) => j !== i) })}>×</button></div>)}</div>}
+      {s.photos.length < MAX_PHOTOS && <button type="button" className="btn secondary block" disabled={busy} onClick={() => ref.current?.click()}>{busy ? 'Preparando…' : '📷 Agregar fotos'}</button>}
+      <input ref={ref} type="file" accept="image/*" multiple hidden onChange={e => { void add(e.target.files); e.target.value = '' }} />
+      {s.photos.length > 0 && <>
+        <label className="f">Qué tanto se ve la foto</label>
+        <input type="range" min={0.15} max={0.85} step={0.05} value={1 - s.veil} onChange={e => put({ ...s, veil: Math.round((1 - Number(e.target.value)) * 100) / 100 })} style={{ width: "100%", accentColor: "var(--teal)" }} />
+        <button type="button" className="linkbtn xs" onClick={() => put({ ...s, photos: [] })}>Quitar fondo</button>
+      </>}
+      {err && <div className="err">{err}</div>}
+    </div>
+  )
 }
