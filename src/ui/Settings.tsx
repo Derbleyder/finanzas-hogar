@@ -121,6 +121,7 @@ function Budgets({ snap, repo, onChange }: { snap: Snapshot; repo: Repo; onChang
       <p className="muted">Les avisa en Inicio cuando una categoría pasa del 80% o se excede. Deja vacío lo que no quieras controlar.</p>
       {cats.map(c => <div className="row" key={c.id}><span>{c.icon} {c.name}</span><input style={{ maxWidth: 150, padding: '7px 10px' }} inputMode="decimal" placeholder="Sin límite" value={vals[c.id] ?? ''} onChange={e => setVals({ ...vals, [c.id]: e.target.value })} /></div>)}
       <button className="btn block" onClick={save}>Guardar presupuestos</button>
+      <NewCategory repo={repo} onChange={onChange} />
       {msg && <div className="ok">{msg}</div>}{err && <div className="err">{err}</div>}
     </div>
   )
@@ -140,4 +141,24 @@ function SetupCheck({ repo }: { repo: Repo }) {
       {res && (missing.length ? <div className="err">Falta correr en Supabase: {missing.map(m => `${m}`).join(', ')}. Pídele a Claude el archivo.</div> : <div className="ok">Todo instalado correctamente.</div>)}
     </div>
   )
+}
+
+/** Crear una categoría propia (ej. Pensión, Mascotas). */
+function NewCategory({ repo, onChange }: { repo: Repo; onChange: () => void }) {
+  const [name, setName] = useState(''); const [icon, setIcon] = useState(''); const [scope, setScope] = useState<'personal' | 'hogar'>('personal'); const [kind, setKind] = useState<'gasto' | 'ingreso'>('gasto')
+  const [msg, setMsg] = useState(''); const [err, setErr] = useState('')
+  async function add() {
+    setMsg(''); setErr('')
+    if (!name.trim()) return setErr('Escribe el nombre')
+    try { await repo.insert('categories', { name: name.trim().slice(0, 40), kind, default_scope: kind === 'ingreso' ? 'personal' : scope, icon: icon.trim().slice(0, 8) || '•' }); setMsg(`Categoría "${name.trim()}" creada`); setName(''); setIcon(''); onChange() }
+    catch (e) { const m = (e as Error).message; setErr(/duplicate|unique/i.test(m) ? 'Esa categoría ya existe' : m) }
+  }
+  return <div style={{ marginTop: 16, borderTop: '1px dashed var(--line)', paddingTop: 12 }}>
+    <h2 style={{ fontSize: 15 }}>➕ Nueva categoría</h2>
+    <div className="grid2" style={{ gridTemplateColumns: '1fr 70px' }}><input maxLength={40} placeholder="Nombre (ej: Mascotas)" value={name} onChange={e => setName(e.target.value)} /><input maxLength={8} placeholder="🐶" value={icon} onChange={e => setIcon(e.target.value)} /></div>
+    <div className="seg" style={{ marginTop: 6 }}><button type="button" className={kind === 'gasto' ? 'on' : ''} onClick={() => setKind('gasto')}>Gasto</button><button type="button" className={kind === 'ingreso' ? 'on' : ''} onClick={() => setKind('ingreso')}>Ingreso</button></div>
+    {kind === 'gasto' && <div className="seg" style={{ marginTop: 6 }}><button type="button" className={scope === 'personal' ? 'on' : ''} onClick={() => setScope('personal')}>Personal</button><button type="button" className={scope === 'hogar' ? 'on' : ''} onClick={() => setScope('hogar')}>Hogar (compartido)</button></div>}
+    <button className="btn secondary block" style={{ marginTop: 8 }} onClick={add}>Crear categoría</button>
+    {msg && <div className="ok">{msg}</div>}{err && <div className="err">{err}</div>}
+  </div>
 }
