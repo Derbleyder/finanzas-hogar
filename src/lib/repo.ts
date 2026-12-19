@@ -219,7 +219,7 @@ export class DemoRepo implements Repo {
       c('Luz', 'gasto', 'hogar', '💡'), c('Agua', 'gasto', 'hogar', '🚰'), c('Gas', 'gasto', 'hogar', '🔥'), c('Internet', 'gasto', 'hogar', '📶'),
       c('Arriendo', 'gasto', 'hogar', '🏠'), c('Administración', 'gasto', 'hogar', '🏢'), c('Mercado', 'gasto', 'hogar', '🛒'), c('Mascotas', 'gasto', 'hogar', '🐾'),
       c('Transporte', 'gasto', 'personal', '🚌'), c('Salud', 'gasto', 'personal', '🩺'), c('Ropa', 'gasto', 'personal', '👕'), c('Celular', 'gasto', 'personal', '📱'),
-      c('Ocio', 'gasto', 'personal', '🎉'), c('Pensión', 'gasto', 'personal', '👴'), c('Parafiscales', 'gasto', 'personal', '🧾'), c('Otros', 'gasto', 'personal', '•'),
+      c('Ocio', 'gasto', 'personal', '🎉'), c('Pensión', 'gasto', 'personal', '👴'), c('Parafiscales', 'gasto', 'personal', '🧾'), c('Gym', 'gasto', 'personal', '🏋️'), c('Otros', 'gasto', 'personal', '•'),
       c('Salario', 'ingreso', 'personal', '💼'), c('Prima / bono', 'ingreso', 'personal', '🎁'), c('Venta inversión', 'ingreso', 'personal', '📈'), c('Otros ingresos', 'ingreso', 'personal', '➕'),
     ]
     this.save(db)
