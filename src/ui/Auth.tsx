@@ -22,6 +22,11 @@ export function AuthScreen({ repo, onDone }: { repo: Repo; onDone: () => void })
         <label className="f">Correo</label><input type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} />
         <label className="f">Contraseña</label><input type="password" required minLength={repo.mode === 'supabase' ? 8 : 1} autoComplete={mode === 'in' ? 'current-password' : 'new-password'} value={pw} onChange={e => setPw(e.target.value)} />
         <button className="btn block" disabled={busy}>{busy ? 'Un momento…' : mode === 'in' ? 'Entrar' : 'Crear cuenta'}</button>
+        {mode === 'in' && repo.mode === 'supabase' && <p className="center" style={{ margin: '12px 0 0' }}><button type="button" className="linkbtn" onClick={async () => {
+          setErr(''); setMsg('')
+          if (!email.trim()) return setErr('Escribe tu correo arriba y vuelve a tocar "Olvidé mi contraseña"')
+          try { await repo.resetPassword(email.trim()); setMsg(`Te enviamos un correo a ${email.trim()} con un enlace para crear una contraseña nueva. Ábrelo en este mismo celular.`) } catch (e) { setErr((e as Error).message) }
+        }}>Olvidé mi contraseña</button></p>}
         {err && <div className="err">{err}</div>}{msg && <div className="ok">{msg}</div>}
         {repo.mode === 'demo' && <p className="muted center">Modo demo: los datos se guardan solo en este dispositivo.</p>}
       </form>
@@ -50,6 +55,29 @@ export function SetupScreen({ repo, onDone }: { repo: Repo; onDone: () => void }
         <button className="btn block" disabled={busy}>{mode === 'new' ? 'Crear hogar' : 'Unirme'}</button>
         {err && <div className="err">{err}</div>}
         <p className="muted">Uno de los dos crea el hogar. El otro se une con el código que aparece en Ajustes.</p>
+      </form>
+    </div>
+  )
+}
+
+export function NewPasswordScreen({ repo, onDone }: { repo: Repo; onDone: () => void }) {
+  const [pw, setPw] = useState(''); const [pw2, setPw2] = useState('')
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setErr('')
+    if (pw.length < 8) return setErr('Mínimo 8 caracteres')
+    if (pw !== pw2) return setErr('Las contraseñas no coinciden')
+    setBusy(true)
+    try { await repo.updatePassword(pw); history.replaceState(null, '', location.pathname); onDone() } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="app">
+      <div className="hero"><div className="logo">🔑</div><h1>Crea tu contraseña nueva</h1></div>
+      <form className="card" onSubmit={submit}>
+        <label className="f">Contraseña nueva</label><input type="password" required minLength={8} autoComplete="new-password" value={pw} onChange={e => setPw(e.target.value)} />
+        <label className="f">Repítela</label><input type="password" required minLength={8} autoComplete="new-password" value={pw2} onChange={e => setPw2(e.target.value)} />
+        <button className="btn block" disabled={busy}>{busy ? 'Guardando…' : 'Guardar contraseña'}</button>
+        {err && <div className="err">{err}</div>}
       </form>
     </div>
   )

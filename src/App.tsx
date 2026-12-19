@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Repo, User } from './lib/repo'
 import type { Snapshot } from './lib/types'
 import { periodAt, todayStr } from './lib/finance'
-import { AuthScreen, SetupScreen } from './ui/Auth'
+import { AuthScreen, NewPasswordScreen, SetupScreen } from './ui/Auth'
 import { Home } from './ui/Home'
 import { Movements } from './ui/Movements'
 import { Investments } from './ui/Investments'
@@ -42,6 +42,7 @@ export default function App({ repo }: { repo: Repo }) {
 
   if (user === undefined || (user && snap === undefined)) return <div className="app center muted" style={{ paddingTop: 80 }}>Cargando…</div>
   if (!user) return <AuthScreen repo={repo} onDone={reload} />
+  if (repo.recovery) return <NewPasswordScreen repo={repo} onDone={reload} />
   if (!snap) return <SetupScreen repo={repo} onDone={reload} />
 
   return <Main repo={repo} user={user} snap={snap} reload={reload} error={error} setError={setError} tab={tab} setTab={setTab} adding={adding} setAdding={setAdding} anchor={anchor} setAnchor={setAnchor} />

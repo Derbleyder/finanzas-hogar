@@ -11,6 +11,10 @@ export interface Repo {
   signIn(email: string, password: string): Promise<void>
   signUp(email: string, password: string): Promise<{ needsConfirm: boolean }>
   signOut(): Promise<void>
+  /** true si se abrió la app desde el enlace de "olvidé mi contraseña" */
+  recovery: boolean
+  resetPassword(email: string): Promise<void>
+  updatePassword(password: string): Promise<void>
   load(): Promise<Snapshot | null>
   createHousehold(name: string, displayName: string): Promise<void>
   joinHousehold(code: string, displayName: string): Promise<void>
@@ -31,8 +35,19 @@ export interface Repo {
 export class SupabaseRepo implements Repo {
   mode = 'supabase' as const
   sb: SupabaseClient
+  recovery = typeof location !== 'undefined' && /type=recovery/.test(location.hash + location.search)
   constructor(url: string, key: string) {
     this.sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } })
+    this.sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') this.recovery = true })
+  }
+  async resetPassword(email: string) {
+    const { error } = await this.sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })
+    if (error) throw new Error(traducir(error.message))
+  }
+  async updatePassword(password: string) {
+    const { error } = await this.sb.auth.updateUser({ password })
+    if (error) throw new Error(traducir(error.message))
+    this.recovery = false
   }
   async currentUser() {
     const { data } = await this.sb.auth.getUser()
@@ -141,6 +156,9 @@ function traducir(msg: string) {
   if (/Email not confirmed/i.test(msg)) return 'Confirma tu correo antes de entrar'
   if (/already registered/i.test(msg)) return 'Ese correo ya está registrado'
   if (/Password should be/i.test(msg)) return 'La contraseña debe tener al menos 8 caracteres'
+  if (/rate limit|only request this after|security purposes/i.test(msg)) return 'Espera un minuto antes de pedir otro correo'
+  if (/should be different/i.test(msg)) return 'La contraseña nueva debe ser distinta a la anterior'
+  if (/Failed to fetch|NetworkError/i.test(msg)) return 'Sin conexión con el servidor. Revisa tu internet e intenta de nuevo.'
   return msg
 }
 
@@ -160,6 +178,9 @@ export class DemoRepo implements Repo {
   async signIn(email: string) { const db = this.db(); db.session = [{ id: 'demo-user', email }]; this.save(db) }
   async signUp(email: string) { await this.signIn(email); return { needsConfirm: false } }
   async signOut() { const db = this.db(); delete db.session; this.save(db) }
+  recovery = false
+  async resetPassword() { /* demo: nada que enviar */ }
+  async updatePassword() { this.recovery = false }
   async load(): Promise<Snapshot | null> {
     const db = this.db(); const h = db.households?.[0]
     if (!h) return null
