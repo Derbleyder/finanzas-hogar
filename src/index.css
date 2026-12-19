@@ -68,3 +68,10 @@ nav.tabs button.on { color: var(--teal); font-weight: 600; }
 .alert.over { background: var(--coral-soft); color: #8a2c1a; } .alert.near { background: var(--sun-soft); color: #7a4410; } .alert.task { background: var(--teal-soft); color: #1d5f57; }
 .stat4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0 4px; }
 .stat4 > div { background: #faf4ec; border-radius: 10px; padding: 6px; text-align: center; } .stat4 .v { font-weight: 700; font-size: 16px; } .stat4 .l { font-size: 10px; color: var(--muted); }
+
+.grp { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-top: 1px dashed var(--line); padding: 12px 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.grp:first-child { border-top: 0; }
+.grp .ic { width: 34px; height: 34px; border-radius: 10px; background: var(--sun-soft); display: grid; place-items: center; flex: none; }
+.grp .body { flex: 1; min-width: 0; }
+.grp > strong { white-space: nowrap; }
+.grp-items { padding-left: 12px; border-left: 3px solid var(--teal-soft); margin-bottom: 8px; }

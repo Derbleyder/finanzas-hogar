@@ -19,6 +19,12 @@ export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: {
   const p = currentPeriod(hist, anchor)
   const inP = snap.transactions.filter(t => inPeriod(t.date, p))
   const list = view === 'hogar' ? inP.filter(t => t.scope === 'hogar') : inP.filter(t => t.user_id === view && (t.kind === 'ingreso' || t.scope === 'personal'))
+  // Agrupado por tipo y categoría; al tocar un grupo se abren sus movimientos
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const toggle = (k: string) => setOpen(o => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n })
+  const groups = [...list.reduce((m, t) => { const k = t.kind + '|' + (t.category_id ?? ''); m.set(k, [...(m.get(k) ?? []), t]); return m }, new Map<string, Transaction[]>())]
+    .map(([key, items]) => { const c = snap.categories.find(x => x.id === items[0].category_id); return { key, kind: items[0].kind, items, icon: c?.icon ?? '•', name: c?.name ?? (items[0].kind === 'ingreso' ? 'Otros ingresos' : 'Sin categoría'), total: items.reduce((a, t) => a + Number(t.amount), 0) } })
+    .sort((x, y) => (x.kind === y.kind ? y.total - x.total : x.kind === 'ingreso' ? -1 : 1))
   const sum = (xs: typeof list) => xs.reduce((a, t) => a + Number(t.amount), 0)
   const pays = (snap.settlements ?? []).filter(x => inPeriod(x.date, p))
   const name = (id: string) => snap.members.find(m => m.user_id === id)?.display_name ?? '—'
@@ -46,7 +52,16 @@ export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: {
       </div>}
       <div className="card">
         {list.length === 0 && <p className="muted center">No hay movimientos en este periodo. Toca + para agregar.</p>}
-        {list.map(t => (
+        {groups.map(g => {
+          const k = g.key, isOpen = open.has(k)
+          return <div key={k}>
+            <button type="button" className="grp" onClick={() => toggle(k)} aria-expanded={isOpen}>
+              <span className="ic">{g.icon}</span>
+              <span className="body"><strong>{g.name}</strong><span className="muted xs"> · {g.items.length} {g.items.length === 1 ? 'movimiento' : 'movimientos'}</span></span>
+              <strong className={g.kind === 'ingreso' ? 'pos' : ''}>{g.kind === 'ingreso' ? '+' : '−'}{fmt(g.total)}</strong>
+              <span className="muted">{isOpen ? '▾' : '▸'}</span>
+            </button>
+            {isOpen && <div className="grp-items">{g.items.map(t => (
           <div className="tx" key={t.id}>
             <div className="ic">{cat(t.category_id)?.icon ?? '•'}</div>
             <div className="body">
@@ -60,8 +75,11 @@ export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: {
                 : <div className="muted xs">lo registró {name(t.created_by)}</div>}
             </div>
           </div>
-        ))}
-        {view === 'hogar' && pays.map(x => (
+            ))}</div>}
+          </div>
+        })}
+        {view === 'hogar' && pays.length > 0 && <button type="button" className="grp" onClick={() => toggle('pagos')} aria-expanded={open.has('pagos')}><span className="ic">💸</span><span className="body"><strong>Pagos entre ustedes</strong><span className="muted xs"> · {pays.length}</span></span><strong>{fmt(pays.reduce((a, x) => a + Number(x.amount), 0))}</strong><span className="muted">{open.has('pagos') ? '▾' : '▸'}</span></button>}
+        {view === 'hogar' && open.has('pagos') && pays.map(x => (
           <div className="tx" key={x.id}>
             <div className="ic">💸</div>
             <div className="body"><div>Pago entre ustedes{x.note ? `: ${x.note}` : ''}</div><div className="muted xs">{x.date} · {name(x.from_user)} → {name(x.to_user)} · cruza cuentas, no es gasto</div></div>
