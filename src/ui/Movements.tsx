@@ -1,20 +1,21 @@
 import { useState } from 'react'
 import type { Repo } from '../lib/repo'
 import type { Snapshot } from '../lib/types'
-import { fmt, inPeriod, summarize } from '../lib/finance'
+import { fmt, inPeriod, prevPeriod, spendingBreakdown, summarize } from '../lib/finance'
+import { SpendingChart } from './Charts'
 import { MemberCard } from './Home'
 import { PeriodNav, currentPeriod } from './Period'
 import { FixedSheet } from './Fixed'
 import { TxForm } from './TxForm'
 import type { Transaction } from '../lib/types'
 
-export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: { snap: Snapshot; repo: Repo; userId: string; anchor: string; setAnchor: (k: string) => void; onChange: () => void }) {
+export function Movements({ snap, repo, userId, anchor, setAnchor, onChange, initialView = 'hogar' }: { snap: Snapshot; repo: Repo; userId: string; anchor: string; setAnchor: (k: string) => void; onChange: () => void; initialView?: string }) {
   const [err, setErr] = useState('')
   const [fixed, setFixed] = useState(false)
   const [editing, setEditing] = useState<Transaction | null>(null)
   // Una página para el hogar (gastos compartidos) y una por persona (sus ingresos y gastos personales)
   const people = [...snap.members].sort((a, b) => (a.user_id === userId ? -1 : b.user_id === userId ? 1 : 0))
-  const [view, setView] = useState<string>('hogar')
+  const [view, setView] = useState<string>(initialView)
   const hist = snap.household.cycle_history ?? []
   const p = currentPeriod(hist, anchor)
   const inP = snap.transactions.filter(t => inPeriod(t.date, p))
@@ -46,6 +47,9 @@ export function Movements({ snap, repo, userId, anchor, setAnchor, onChange }: {
         {people.map(m => <button key={m.user_id} className={view === m.user_id ? 'on' : ''} onClick={() => setView(m.user_id)}>👤 {m.user_id === userId ? `Yo (${m.display_name})` : m.display_name}</button>)}
       </div>
       {view !== 'hogar' && (() => { const ms = summarize(p, snap.members, snap.incomeBases, snap.transactions, snap.investmentExpenses, snap.investments, snap.investmentUnits, snap.settlements ?? []).members.find(x => x.user_id === view); return ms ? <MemberCard m={ms} snap={snap} p={p} title={`Resumen de ${ms.name}`} /> : null })()}
+      {view !== 'hogar' && <div className="card"><h2>{view === userId ? '¿En qué gasto yo?' : `¿En qué gasta ${name(view)}?`}</h2>
+        <SpendingChart key={view} rows={spendingBreakdown(snap.transactions, p, prevPeriod(hist, p), { user: view })} cats={snap.categories} prevLabel={prevPeriod(hist, p).label} />
+      </div>}
       {view === 'hogar' && <div className="grid2" style={{ marginBottom: 12 }}>
         <><div className="tile teal"><div className="lbl">Ingresos de nómina</div><div className="val">{fmt(sum(list.filter(t => t.kind === 'ingreso')))}</div></div>
               <div className="tile coral"><div className="lbl">Gastos compartidos</div><div className="val">{fmt(sum(list.filter(t => t.kind === 'gasto')))}</div></div></>

@@ -58,6 +58,9 @@ function Main({ repo, user, snap, reload, error, setError, tab, setTab, adding, 
 }) {
   const notices = useNotices(snap, user.id)
   const me = snap.members.find(m => m.user_id === user.id)
+  // Página con la que abre Movimientos: el hogar, o una persona si se llega desde Inicio
+  const [view, setView] = useState('hogar')
+  const go = (t: Tab, v = 'hogar') => { setView(v); setTab(t); window.scrollTo(0, 0) }
 
   return (
     <div className="app">
@@ -67,15 +70,15 @@ function Main({ repo, user, snap, reload, error, setError, tab, setTab, adding, 
       </header>
       {error && <div className="err" onClick={() => setError('')}>{error}</div>}
       <NoticeBanner snap={snap} items={notices.items} markSeen={notices.markSeen} />
-      {tab === 'inicio' && <Home snap={snap} anchor={anchor} setAnchor={setAnchor} go={t => setTab(t as Tab)} repo={repo} userId={user.id} onChange={reload} />}
-      {tab === 'movimientos' && <Movements snap={snap} repo={repo} userId={user.id} anchor={anchor} setAnchor={setAnchor} onChange={reload} />}
+      {tab === 'inicio' && <Home snap={snap} anchor={anchor} setAnchor={setAnchor} go={(t, v) => go(t as Tab, v)} repo={repo} userId={user.id} onChange={reload} />}
+      {tab === 'movimientos' && <Movements snap={snap} repo={repo} userId={user.id} anchor={anchor} setAnchor={setAnchor} onChange={reload} initialView={view} />}
       {tab === 'inversiones' && <Investments snap={snap} repo={repo} userId={user.id} onChange={reload} />}
       {tab === 'ajustes' && <Settings snap={snap} repo={repo} user={user} onChange={reload} />}
       {tab !== 'ajustes' && tab !== 'inversiones' && <button className="fab" aria-label="Nuevo movimiento" onClick={() => setAdding(true)}>+</button>}
       {adding && <TxForm snap={snap} repo={repo} userId={user.id} onClose={() => setAdding(false)} onSaved={reload} />}
       <nav className="tabs"><div className="in">
         {([['inicio', '🏠', 'Inicio'], ['movimientos', '📒', 'Movimientos'], ['inversiones', '📈', 'Inversiones'], ['ajustes', '⚙️', 'Ajustes']] as const).map(([t, i, l]) => (
-          <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}><span className="i">{i}</span>{l}</button>
+          <button key={t} className={tab === t ? 'on' : ''} onClick={() => go(t)}><span className="i">{i}</span>{l}</button>
         ))}
       </div></nav>
     </div>
