@@ -278,11 +278,12 @@ export const fmt = (n: number) => '$' + Math.round(n).toLocaleString('es-CO')
 export const pct = (n: number) => (n * 100).toFixed(1).replace('.0', '') + '%'
 
 // ---------- ¿En qué se gasta más? ----------
-export type SpendFilter = 'todo' | 'hogar' | { user: string }
+/** Gastos compartidos del hogar, o los personales de una persona. Nunca se mezclan. */
+export type SpendFilter = 'hogar' | { user: string }
 export interface SpendRow { category_id: string | null; total: number; prev: number; share: number; items: Transaction[] }
 /** Gastos del periodo agrupados por categoría (mayor primero), con el total del periodo anterior para comparar. */
 export function spendingBreakdown(txs: Transaction[], p: Period, prev: Period | null, f: SpendFilter): SpendRow[] {
-  const ok = (t: Transaction) => t.kind === 'gasto' && (f === 'todo' || (f === 'hogar' ? t.scope === 'hogar' : t.scope === 'personal' && t.user_id === f.user))
+  const ok = (t: Transaction) => t.kind === 'gasto' && (f === 'hogar' ? t.scope === 'hogar' : t.scope === 'personal' && t.user_id === f.user)
   const cur = txs.filter(t => ok(t) && inPeriod(t.date, p))
   const before = prev ? txs.filter(t => ok(t) && inPeriod(t.date, prev)) : []
   const total = cur.reduce((a, t) => a + Number(t.amount), 0)

@@ -4,25 +4,25 @@ import type { Repo } from '../lib/repo'
 import { parseMoney } from '../lib/ocrParse'
 import type { MemberSummary, Period } from '../lib/finance'
 import { prevPeriod, spendingBreakdown } from '../lib/finance'
-import type { SpendFilter } from '../lib/finance'
 import { basicForPeriod, budgetLevel, budgetRows, fmt, payDatesIn, pct, summarize, todayStr, trend, upcoming } from '../lib/finance'
 import { BudgetBar, SpendingChart, TrendChart } from './Charts'
 import { PeriodNav, currentPeriod } from './Period'
 
-export function Home({ snap, anchor, setAnchor, go, repo, userId, onChange }: { snap: Snapshot; anchor: string; setAnchor: (k: string) => void; go?: (tab: string) => void; repo?: Repo; userId?: string; onChange?: () => void }) {
+export function Home({ snap, anchor, setAnchor, go, repo, userId, onChange }: { snap: Snapshot; anchor: string; setAnchor: (k: string) => void; go?: (tab: string, view?: string) => void; repo?: Repo; userId?: string; onChange?: () => void }) {
   const hist = snap.household.cycle_history ?? []
   const p = currentPeriod(hist, anchor)
   const s = summarize(p, snap.members, snap.incomeBases, snap.transactions, snap.investmentExpenses, snap.investments, snap.investmentUnits, snap.settlements ?? [])
   const name = (id: string) => snap.members.find(m => m.user_id === id)?.display_name ?? '—'
   const [a, b] = s.members
-  const budgets = budgetRows(s.byCategory, snap.categories)
+  const pp = prevPeriod(hist, p)
+  const spend = spendingBreakdown(snap.transactions, p, pp, 'hogar')
+  // El presupuesto es de los dos (cuenta todo); las categorías sin presupuesto solo muestran lo gastado en familia
+  const budgets = budgetRows(s.byCategory.map(c => Number(snap.categories.find(x => x.id === c.category_id)?.monthly_budget) > 0 ? c
+    : { ...c, total: spend.find(r => r.category_id === c.category_id)?.total ?? 0 }), snap.categories)
   const over = budgets.filter(r => budgetLevel(r.ratio) === 'over'), near = budgets.filter(r => budgetLevel(r.ratio) === 'near')
   const tasks = upcoming(snap.investmentExpenses, todayStr(), 7)
   const invName = (id: string) => snap.investments.find(i => i.id === id)?.name ?? ''
   const tr = trend(hist, p, snap.transactions, 6)
-  const [sf, setSf] = useState<SpendFilter>('todo')
-  const pp = prevPeriod(hist, p)
-  const spend = spendingBreakdown(snap.transactions, p, pp, sf)
   const spent = s.byCategory.reduce((x, c) => x + c.total, 0)
   const saveRate = s.totalIncome > 0 ? (s.totalIncome - spent) / s.totalIncome : null
   return (
@@ -41,9 +41,13 @@ export function Home({ snap, anchor, setAnchor, go, repo, userId, onChange }: { 
         {s.totalIncome > s.hogarIncome && <div className="row" style={{ marginTop: 6 }}><span className="muted">Otros ingresos personales (extras, primas…)</span><strong>{fmt(s.totalIncome - s.hogarIncome)}</strong></div>}
         {saveRate != null && <div className="row" style={{ marginTop: 6 }}><span className="muted">Tasa de ahorro (ingresos − gastos)</span><strong className={saveRate >= 0 ? 'pos' : 'neg'}>{pct(saveRate)}</strong></div>}
       </div>
-      <div className="card"><h2>¿En qué gastamos más?</h2>
-        <SpendingChart rows={spend} cats={snap.categories} filter={sf} setFilter={setSf} prevLabel={pp.label}
-          people={[...snap.members].sort((a, b) => (a.user_id === userId ? -1 : b.user_id === userId ? 1 : 0)).map(m => ({ id: m.user_id, name: m.display_name }))} />
+      <div className="card"><h2>¿En qué gastamos en familia?</h2>
+        <SpendingChart rows={spend} cats={snap.categories} prevLabel={pp.label} />
+        {go && <div style={{ borderTop: '1px dashed var(--line)', marginTop: 8, paddingTop: 10 }}>
+          <div className="muted xs" style={{ marginBottom: 6 }}>Gastos personales, aparte:</div>
+          <div className="chips" style={{ marginBottom: 0 }}>{[...snap.members].sort((a, b) => (a.user_id === userId ? -1 : b.user_id === userId ? 1 : 0)).map(m =>
+            <button key={m.user_id} type="button" onClick={() => go('movimientos', m.user_id)}>👤 {m.display_name} ›</button>)}</div>
+        </div>}
       </div>
       {tr.some(x => x.income || x.expense) && <div className="card"><h2>Últimos 6 meses</h2><TrendChart data={tr} /></div>}
       {a && b && (
@@ -75,7 +79,6 @@ export function Home({ snap, anchor, setAnchor, go, repo, userId, onChange }: { 
           })}
         </div>
       )}
-      {s.members.map(m => <MemberCard key={m.user_id} m={m} snap={snap} p={p} />)}
     </>
   )
 }

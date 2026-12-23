@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { fmt } from '../lib/finance'
-import type { SpendFilter, SpendRow } from '../lib/finance'
+import type { SpendRow } from '../lib/finance'
 import type { Category } from '../lib/types'
 
 /** Barras agrupadas ingresos vs gastos por mes. Un solo eje, colores validados (teal/coral), leyenda + toque para ver valores. */
@@ -51,15 +51,11 @@ export function BudgetBar({ spent, budget }: { spent: number; budget: number }) 
 }
 
 /** ¿En qué se gasta más? Barras horizontales por categoría (un solo color, magnitud), valor y % al lado; tocar abre los movimientos. */
-export function SpendingChart({ rows, cats, people, filter, setFilter, prevLabel }: {
-  rows: SpendRow[]; cats: Category[]; people: { id: string; name: string }[]
-  filter: SpendFilter; setFilter: (f: SpendFilter) => void; prevLabel: string | null
-}) {
+export function SpendingChart({ rows, cats, prevLabel }: { rows: SpendRow[]; cats: Category[]; prevLabel: string | null }) {
   const [open, setOpen] = useState<string | null>(null)
   const max = Math.max(1, ...rows.map(r => r.total))
   const total = rows.reduce((a, r) => a + r.total, 0)
   const cat = (id: string | null) => cats.find(c => c.id === id)
-  const key = (f: SpendFilter) => typeof f === 'string' ? f : f.user
   const top = rows[0]
   // La categoría que más subió frente al periodo anterior (si había datos)
   const up = rows.filter(r => r.prev > 0 && r.total > r.prev).sort((a, b) => (b.total - b.prev) - (a.total - a.prev))[0]
@@ -67,10 +63,6 @@ export function SpendingChart({ rows, cats, people, filter, setFilter, prevLabel
   const restTotal = rest.reduce((a, r) => a + r.total, 0)
   return (
     <div>
-      <div className="chips">
-        {([['todo', 'Todo'], ['hogar', '🏠 Hogar']] as const).map(([k, l]) => <button key={k} type="button" className={key(filter) === k ? 'on' : ''} onClick={() => setFilter(k)}>{l}</button>)}
-        {people.map(p => <button key={p.id} type="button" className={key(filter) === p.id ? 'on' : ''} onClick={() => setFilter({ user: p.id })}>👤 {p.name}</button>)}
-      </div>
       {!rows.length ? <p className="muted center">No hay gastos en este periodo.</p> : <>
         <p style={{ margin: '4px 0 10px' }}>
           💡 <strong>{cat(top.category_id)?.name ?? 'Sin categoría'}</strong> se lleva el <strong>{Math.round(top.share * 100)}%</strong> de los gastos ({fmt(top.total)} de {fmt(total)}).
